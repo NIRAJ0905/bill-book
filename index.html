@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f7f5">
+    <meta name="description" content="A simple, offline-first billing app for Indian shops.">
+    <title>Bill Book — Shop billing, made simple</title>
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles/app.css">
+    <script defer src="./assets/vendor/qrcode.js"></script>
+    <script defer src="./scripts/db.js"></script>
+    <script defer src="./scripts/billing.js"></script>
+    <script defer src="./scripts/qr.js"></script>
+    <script defer src="./scripts/invoice.js"></script>
+    <script defer src="./scripts/app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#dashboard" aria-label="Bill Book home">
+          <span class="brand-mark" aria-hidden="true">B</span>
+          <span>bill<span class="brand-light">book</span><small>YOUR SHOP, IN ORDER</small></span>
+        </a>
+        <div class="nav-caption">WORKSPACE</div>
+        <nav class="main-nav">
+          <button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Overview</button>
+          <button class="nav-link" data-view="products"><span class="nav-icon">▦</span>Products</button>
+          <button class="nav-link" data-view="history"><span class="nav-icon">◷</span>Bill history</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="offline-card"><span class="status-dot"></span><span><strong>Works offline</strong><small>Your data stays on this device</small></span></div>
+          <button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span>Shop settings</button>
+          <div class="sidebar-foot">MADE FOR EVERYDAY BUSINESS <span>INDIA · ₹</span></div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="mobile-brand"><span class="brand-mark">B</span><strong>billbook</strong></div>
+          <div class="breadcrumb"><span>Workspace</span><span class="crumb-slash">/</span><strong id="page-title">Overview</strong></div>
+          <div class="topbar-right"><span class="today-label" id="today-label"></span><button class="avatar" id="shop-avatar" aria-label="Shop settings">S</button></div>
+        </header>
+
+        <section class="view active" id="view-dashboard">
+          <div class="welcome-row">
+            <div><div class="eyebrow"><span class="eyebrow-line"></span>YOUR BUSINESS AT A GLANCE</div><h1>Good day<span class="title-period">.</span></h1><p class="page-subtitle">Here’s how your shop is doing today.</p></div>
+            <button class="button button-primary" id="new-bill-top"><span class="button-plus">＋</span> Create new bill</button>
+          </div>
+          <div class="stats-grid">
+            <article class="stat-card sales-card"><div class="stat-top"><span class="stat-label">TODAY’S SALES</span><span class="stat-icon rupee-icon">₹</span></div><div class="stat-value" id="today-sales">₹0.00</div><div class="stat-foot"><span class="stat-accent" id="today-bill-count">0 bills</span><span>so far today</span></div><div class="stat-spark spark-one"></div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">BILLS CREATED</span><span class="stat-icon">▤</span></div><div class="stat-value" id="total-bills">0</div><div class="stat-foot"><span>All time</span></div><div class="stat-spark spark-two"></div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">PRODUCTS</span><span class="stat-icon">▦</span></div><div class="stat-value" id="product-count">0</div><div class="stat-foot"><span>In your catalogue</span></div><div class="stat-spark spark-three"></div></article>
+          </div>
+          <div class="dashboard-grid">
+            <section class="panel recent-panel"><div class="panel-heading"><div><h2>Recent bills</h2><p>Your latest transactions</p></div><button class="text-button" data-go="history">View all <span>↗</span></button></div><div id="recent-bills" class="recent-list"></div></section>
+            <section class="panel quick-panel"><div class="panel-heading"><div><h2>Quick actions</h2><p>Keep things moving</p></div><span class="quick-spark">✳</span></div><button class="quick-action" id="quick-new-bill"><span class="quick-icon bill-action-icon">＋</span><span><strong>Create a bill</strong><small>Ring up a customer’s purchase</small></span><span class="action-arrow">↗</span></button><button class="quick-action" id="quick-add-product"><span class="quick-icon product-action-icon">▦</span><span><strong>Add a product</strong><small>Update your product catalogue</small></span><span class="action-arrow">↗</span></button><div class="tip-card"><span class="tip-icon">✦</span><span><strong>A little tip</strong><small>Add your UPI ID in settings to include a pay-by-QR code on every bill.</small></span></div></section>
+          </div>
+          <footer class="page-footer"><span>Bill Book keeps your shop running, even offline.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
+        </section>
+
+        <section class="view" id="view-products">
+          <div class="page-heading-row"><div><div class="eyebrow"><span class="eyebrow-line"></span>YOUR CATALOGUE</div><h1>Products<span class="title-period">.</span></h1><p class="page-subtitle">Manage the items you sell every day.</p></div><button class="button button-primary" id="add-product-button"><span class="button-plus">＋</span> Add product</button></div>
+          <section class="panel table-panel"><div class="table-toolbar"><div><h2>All products <span class="count-pill" id="products-count-pill">0</span></h2><p>Prices are shown in Indian Rupees</p></div><label class="search-box"><span>⌕</span><input id="product-search" type="search" placeholder="Find a product…" autocomplete="off"></label></div><div class="table-scroll"><table><thead><tr><th>PRODUCT</th><th>PRICE</th><th>ADDED</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="products-table"></tbody></table></div><div class="empty-state hidden" id="products-empty"><span class="empty-icon">▦</span><strong>No products yet</strong><p>Add your first product to start making bills.</p><button class="button button-secondary" id="empty-add-product">Add a product <span>＋</span></button></div></section>
+          <footer class="page-footer"><span>Bill Book keeps your shop running, even offline.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
+        </section>
+
+        <section class="view" id="view-history">
+          <div class="page-heading-row"><div><div class="eyebrow"><span class="eyebrow-line"></span>YOUR TRANSACTIONS</div><h1>Bill history<span class="title-period">.</span></h1><p class="page-subtitle">Every sale, neatly kept in one place.</p></div><button class="button button-primary" id="history-new-bill"><span class="button-plus">＋</span> Create new bill</button></div>
+          <div class="history-summary"><div class="history-stat"><span class="mini-stat-icon">₹</span><span><small>TODAY’S SALES</small><strong id="history-today-sales">₹0.00</strong></span></div><div class="history-stat"><span class="mini-stat-icon history-icon">◷</span><span><small>PREVIOUS SALES</small><strong id="previous-sales">₹0.00</strong></span></div><div class="history-stat"><span class="mini-stat-icon bills-icon">▤</span><span><small>TOTAL BILLS</small><strong id="history-bill-count">0</strong></span></div></div>
+          <section class="panel table-panel history-panel"><div class="table-toolbar"><div><h2>All bills <span class="count-pill" id="bills-count-pill">0</span></h2><p>Search by bill number</p></div><label class="search-box"><span>⌕</span><input id="bill-search" type="search" placeholder="e.g. BB-261122-001" autocomplete="off"></label></div><div class="table-scroll"><table><thead><tr><th>BILL NUMBER</th><th>DATE &amp; TIME</th><th>ITEMS</th><th>AMOUNT</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="bills-table"></tbody></table></div><div class="empty-state hidden" id="bills-empty"><span class="empty-icon">◷</span><strong>No bills found</strong><p>Your completed bills will show up here.</p><button class="button button-secondary" id="empty-create-bill">Create your first bill <span>＋</span></button></div></section>
+          <footer class="page-footer"><span>Bill Book keeps your shop running, even offline.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
+        </section>
+
+        <section class="view" id="view-settings">
+          <div class="page-heading-row"><div><div class="eyebrow"><span class="eyebrow-line"></span>MAKE IT YOURS</div><h1>Shop settings<span class="title-period">.</span></h1><p class="page-subtitle">Your details appear on every bill you create.</p></div></div>
+          <section class="panel settings-panel"><div class="settings-intro"><span class="settings-mark">B</span><div><h2>Shop profile</h2><p>A few details make every bill feel like yours.</p></div></div><form id="settings-form" class="settings-form"><label class="field-label">SHOP NAME <span class="required">*</span><input name="name" required maxlength="80" placeholder="e.g. Sharma General Store"></label><label class="field-label">SHOP ADDRESS<textarea name="address" rows="3" maxlength="240" placeholder="Shop number, street, city, PIN code"></textarea></label><div class="form-two-col"><label class="field-label">CONTACT NUMBER<input name="phone" type="tel" inputmode="tel" maxlength="15" placeholder="+91 98765 43210"></label><label class="field-label">UPI ID <span class="optional">(for payment QR)</span><input name="upiId" maxlength="100" placeholder="yourname@upi"></label></div><div class="settings-note"><span>ⓘ</span> Your shop details and bills are saved only on this device.</div><div class="form-actions"><button class="button button-primary" type="submit">Save shop details <span>↗</span></button><span class="save-feedback" id="settings-feedback" role="status"></span></div></form></section>
+          <footer class="page-footer"><span>Bill Book keeps your shop running, even offline.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
+        </section>
+
+        <nav class="mobile-nav" aria-label="Mobile navigation"><button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Home</button><button class="nav-link" data-view="products"><span class="nav-icon">▦</span>Products</button><button class="nav-link" data-view="history"><span class="nav-icon">◷</span>Bills</button><button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span>Settings</button></nav>
+      </main>
+    </div>
+
+    <dialog class="app-dialog" id="product-dialog"><form id="product-form" method="dialog" novalidate><div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span>PRODUCT CATALOGUE</div><h2 id="product-dialog-title">Add a product</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="Close">×</button></div><input type="hidden" name="id"><label class="field-label">PRODUCT NAME <span class="required">*</span><input name="name" required maxlength="100" placeholder="e.g. Basmati Rice 1 kg"></label><label class="field-label">PRICE (₹) <span class="required">*</span><input name="price" required type="number" min="0.01" max="9999999" step="0.01" inputmode="decimal" placeholder="0.00"></label><p class="form-error" id="product-error" role="alert"></p><div class="form-actions"><button type="button" class="button button-secondary" data-close-dialog>Cancel</button><button type="submit" class="button button-primary">Save product <span>↗</span></button></div></form></dialog>
+
+    <dialog class="app-dialog bill-dialog" id="bill-dialog"><form id="bill-form" novalidate><div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span>NEW TRANSACTION</div><h2>Create a bill</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="Close">×</button></div><div class="bill-shop-note" id="bill-shop-note"></div><div class="bill-items-heading"><span>ITEM</span><span>QTY</span><span>PRICE</span><span><span class="sr-only">Remove</span></span></div><div id="bill-lines"></div><button class="add-line-button" type="button" id="add-bill-line">＋ Add another item</button><div class="bill-adjustments"><label class="field-label">DISCOUNT (₹)<input name="discount" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label><label class="field-label">TAX (%)<input name="taxRate" type="number" min="0" max="100" step="0.01" value="0" inputmode="decimal"></label></div><div class="bill-total-box"><div><span>Subtotal</span><strong id="bill-subtotal">₹0.00</strong></div><div><span>Discount</span><strong id="bill-discount">− ₹0.00</strong></div><div><span>Tax</span><strong id="bill-tax">₹0.00</strong></div><div class="bill-grand-total"><span>Total due</span><strong id="bill-total">₹0.00</strong></div></div><p class="form-error" id="bill-error" role="alert"></p><div class="form-actions"><button type="button" class="button button-secondary" data-close-dialog>Cancel</button><button type="submit" class="button button-primary">Save &amp; finish bill <span>↗</span></button></div></form></dialog>
+
+    <dialog class="app-dialog invoice-dialog" id="invoice-dialog"><div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span>BILL CREATED</div><h2>Your bill is ready</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="Close">×</button></div><div id="invoice-preview" class="invoice-preview"></div><div id="invoice-qr-wrap" class="invoice-qr-wrap hidden"><img id="invoice-qr" alt="UPI payment QR code"><div><strong>Scan to pay</strong><small id="invoice-qr-caption"></small></div></div><p class="invoice-note" id="invoice-note">Payment is completed separately in your UPI app.</p><div class="invoice-actions"><button class="button button-secondary" id="download-invoice" type="button">↓ Download image</button><button class="button button-primary" id="share-invoice" type="button">Share bill <span>↗</span></button></div></dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <template id="bill-line-template"><div class="bill-line"><select aria-label="Product"><option value="">Choose a product</option></select><input aria-label="Quantity" type="number" min="1" max="99999" step="1" value="1" inputmode="numeric"><span class="line-price">₹0.00</span><button class="remove-line" type="button" aria-label="Remove item">×</button></div></template>
+  </body>
+</html>

@@ -68,6 +68,7 @@
     deleteProduct(id) { return run("products", "readwrite", (store) => store.delete(id)); },
     async getBills() { return (await requestResult((await open()).transaction("bills").objectStore("bills").getAll())).sort((a, b) => b.createdAt.localeCompare(a.createdAt)); },
     saveBill(bill) { return run("bills", "readwrite", (store) => store.add(bill)); },
+    updateBill(bill) { return run("bills", "readwrite", (store) => store.put(bill)); },
     async nextBillNumber(date) {
       const db = await open();
       return new Promise((resolve, reject) => {

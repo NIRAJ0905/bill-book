@@ -8,6 +8,7 @@
   const productDialog = $("#product-dialog");
   const billDialog = $("#bill-dialog");
   const invoiceDialog = $("#invoice-dialog");
+  const paymentDialog = $("#payment-dialog");
   const productForm = $("#product-form");
   const billForm = $("#bill-form");
 
@@ -31,7 +32,27 @@
     if (name === "products") renderProducts();
     if (name === "history") renderBills();
     if (name === "dashboard") renderDashboard();
+    if (window.location.hash !== `#${name}`) window.history.replaceState(null, "", `#${name}`);
+    document.title = `${({ dashboard: "Overview", products: "Products", history: "Bill history", settings: "Shop settings" })[name] || "Bill Book"} — Bill Book`;
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function setNetworkStatus() {
+    const card = $(".offline-card");
+    if (!card) return;
+    const online = navigator.onLine;
+    card.classList.toggle("is-offline", !online);
+    $("strong", card).textContent = online ? "Works offline" : "Working offline";
+    $("small", card).textContent = online ? "Your data stays on this device" : "Your saved data is still available";
+  }
+
+  function setGreeting() {
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+    const heading = $("#view-dashboard h1");
+    if (heading) {
+      heading.replaceChildren(document.createTextNode(greeting), Object.assign(document.createElement("span"), { className: "title-period", textContent: "." }));
+    }
   }
 
   function openProduct(product) {
@@ -101,10 +122,16 @@
     const todayKey = dateKey();
     const today = state.bills.filter((bill) => dateKey(new Date(bill.createdAt)) === todayKey);
     const todayIds = new Set(today.map((bill) => bill.id));
+    const effectiveTotal = (bill) => {
+      if (bill.billType === "credit" || bill.paymentStatus === "credit") return 0;
+      if (bill.paymentStatus === "paid") return bill.totalPaise;
+      if (bill.paymentStatus === "partial") return bill.amountPaidPaise || 0;
+      return 0;
+    };
     return {
       today,
-      todayTotal: today.reduce((sum, bill) => sum + bill.totalPaise, 0),
-      previousTotal: state.bills.filter((bill) => !todayIds.has(bill.id)).reduce((sum, bill) => sum + bill.totalPaise, 0)
+      todayTotal: today.reduce((sum, bill) => sum + effectiveTotal(bill), 0),
+      previousTotal: state.bills.filter((bill) => !todayIds.has(bill.id)).reduce((sum, bill) => sum + effectiveTotal(bill), 0)
     };
   }
 
@@ -151,6 +178,7 @@
     $("#history-today-sales").textContent = money(todayTotal);
     $("#previous-sales").textContent = money(previousTotal);
     $("#history-bill-count").textContent = String(state.bills.length);
+    $("#history-outstanding").textContent = money(state.bills.reduce((sum, bill) => sum + (bill.balancePaise || 0), 0));
     $("#bills-count-pill").textContent = String(bills.length);
     const tbody = $("#bills-table");
     tbody.replaceChildren(...bills.map((bill) => {
@@ -168,14 +196,24 @@
       const amount = document.createElement("td");
       amount.className = "amount-cell";
       amount.textContent = money(bill.totalPaise);
+      const status = bill.paymentStatus || "paid";
+      const statusBadge = document.createElement("span");
+      statusBadge.className = `bill-status bill-status-${status}`;
+      statusBadge.textContent = status === "paid" ? "Paid" : status === "partial" ? "Partial" : status === "credit" ? "Credit" : "Unpaid";
+      amount.append(document.createElement("br"), statusBadge);
       const actions = document.createElement("td");
       actions.className = "row-actions";
       const view = document.createElement("button");
       view.className = "row-action";
       view.type = "button";
-      view.textContent = "View bill ↗";
+      view.textContent = "View ↗";
       view.addEventListener("click", () => openSavedBill(bill));
-      actions.append(view);
+      const duplicate = document.createElement("button");
+      duplicate.className = "row-action";
+      duplicate.type = "button";
+      duplicate.textContent = "Duplicate";
+      duplicate.addEventListener("click", () => openBill(bill));
+      actions.append(view, duplicate);
       row.append(number, date, items, amount, actions);
       return row;
     }));
@@ -238,9 +276,50 @@
     $("#bill-discount").textContent = `− ${money(result.discountPaise)}`;
     $("#bill-tax").textContent = money(result.taxPaise);
     $("#bill-total").textContent = money(result.totalPaise);
+    const status = billForm.elements.paymentStatus.value;
+    if (status === "paid") billForm.elements.amountPaid.value = (result.totalPaise / 100).toFixed(2);
+    if (status === "unpaid") billForm.elements.amountPaid.value = "0";
+    if (status === "credit") billForm.elements.amountPaid.value = "0";
+    const paidPaise = BillBookBilling.toPaise(billForm.elements.amountPaid.value || 0);
+    const balancePaise = status === "credit" ? 0 : Math.max(0, result.totalPaise - paidPaise);
+    $("#bill-paid").textContent = money(status === "credit" ? 0 : paidPaise);
+    $("#bill-total-label").textContent = billForm.elements.billType.value === "credit"
+      ? "Credit amount"
+      : status === "partial"
+        ? "Balance due"
+        : "Total due";
+    if (status === "partial") $("#bill-total").textContent = money(balancePaise);
   }
 
-  function openBill() {
+  function updatePaymentStatus() {
+    const status = billForm.elements.paymentStatus.value;
+    if (status === "paid") {
+      const total = BillBookBilling.calculate(currentBillLines(), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0).totalPaise;
+      billForm.elements.amountPaid.value = (total / 100).toFixed(2);
+    } else if (status === "unpaid") {
+      billForm.elements.amountPaid.value = "0";
+    } else if (status === "credit") {
+      billForm.elements.amountPaid.value = "0";
+    } else if (status === "partial") {
+      const total = BillBookBilling.calculate(currentBillLines(), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0).totalPaise;
+      billForm.elements.amountPaid.value = total ? (total / 200).toFixed(2) : "0";
+    }
+    updateBillTotals();
+  }
+
+  function updateBillType() {
+    if (billForm.elements.billType.value === "credit") {
+      billForm.elements.paymentStatus.value = "credit";
+      billForm.elements.amountPaid.value = "0";
+    } else if (billForm.elements.paymentStatus.value === "credit") {
+      billForm.elements.paymentStatus.value = "paid";
+    }
+    updateBillTotals();
+  }
+
+  function openBill(sourceBill, billType = "sale") {
+    if (sourceBill && sourceBill instanceof Event) sourceBill = null;
+    if (!sourceBill || !Array.isArray(sourceBill.items)) sourceBill = null;
     if (!state.products.length) {
       showToast("Add a product before creating a bill.");
       showView("products");
@@ -250,8 +329,35 @@
     billForm.reset();
     $("#bill-lines").replaceChildren();
     $("#bill-error").textContent = "";
+    $("#bill-dialog-title").textContent = sourceBill ? "Duplicate bill" : "Create a bill";
     $("#bill-shop-note").textContent = state.settings.name ? `Billing for ${state.settings.name}` : "Set up your shop name in Shop settings.";
-    addBillLine();
+    if (sourceBill) {
+      billForm.elements.customerName.value = sourceBill.customerName || "";
+      billForm.elements.customerPhone.value = sourceBill.customerPhone || "";
+      billForm.elements.discount.value = (sourceBill.discountPaise / 100).toFixed(2);
+      billForm.elements.taxRate.value = String(sourceBill.taxRate || 0);
+      billForm.elements.paymentMethod.value = sourceBill.paymentMethod || "Cash";
+      billForm.elements.paymentStatus.value = billType === "credit" ? "credit" : "paid";
+      billForm.elements.billType.value = billType;
+      billForm.elements.notes.value = sourceBill.notes || "";
+      sourceBill.items.forEach((item) => {
+        const line = addBillLine();
+        const select = $("select", line);
+        const matchingOption = [...select.options].find((option) => option.textContent.startsWith(item.name));
+        if (matchingOption) select.value = matchingOption.value;
+        $('input[type="number"]', line).value = String(item.quantity);
+      });
+    } else {
+      billForm.elements.paymentStatus.value = "paid";
+      billForm.elements.amountPaid.value = "0";
+      addBillLine();
+    }
+    if (billForm.elements.billType.value === "credit") {
+      billForm.elements.paymentStatus.value = "credit";
+      billForm.elements.amountPaid.value = "0";
+    } else if (!sourceBill) {
+      billForm.elements.paymentStatus.value = "paid";
+    }
     updateBillTotals();
     billDialog.showModal();
   }
@@ -263,14 +369,89 @@
       BillBookInvoice.renderPreview($("#invoice-preview"), state.settings, bill);
       $("#invoice-qr-wrap").classList.add("hidden");
       $("#invoice-note").classList.remove("hidden");
-      if (state.settings.upiId) {
-        state.activeQr = BillBookQR.createDataUrl(state.settings, bill);
+      if (bill.billType === "credit" || bill.paymentStatus === "credit") {
+        $("#invoice-note").textContent = "This is a credit or return bill. No payment is due.";
+      } else if (bill.paymentStatus === "unpaid" || bill.paymentStatus === "partial") {
+        $("#invoice-note").textContent = `Balance due: ${money(bill.balancePaise || bill.totalPaise)}. Payment is completed separately in your UPI app.`;
+      } else {
+        $("#invoice-note").textContent = "Payment is completed separately in your UPI app.";
+      }
+      if (state.settings.upiId && bill.billType !== "credit" && !["paid", "credit"].includes(bill.paymentStatus)) {
+        const payableBill = { ...bill, totalPaise: bill.balancePaise || bill.totalPaise };
+        state.activeQr = BillBookQR.createDataUrl(state.settings, payableBill);
         $("#invoice-qr").src = state.activeQr;
-        $("#invoice-qr-caption").textContent = `${money(bill.totalPaise)} · ${state.settings.upiId}`;
+        $("#invoice-qr-caption").textContent = `${money(bill.balancePaise || bill.totalPaise)} · ${state.settings.upiId}`;
         $("#invoice-qr-wrap").classList.remove("hidden");
       }
       invoiceDialog.showModal();
     } catch (error) { showError(error); }
+  }
+
+  function openPaymentUpdate() {
+    if (!state.activeBill) return;
+    const form = $("#payment-form");
+    form.reset();
+    $("#payment-error").textContent = "";
+    form.elements.paymentStatus.value = state.activeBill.paymentStatus || "paid";
+    form.elements.amountPaid.value = ((state.activeBill.amountPaidPaise || 0) / 100).toFixed(2);
+    form.elements.paymentMethod.value = state.activeBill.paymentMethod || "Cash";
+    form.elements.dueDate.value = state.activeBill.dueDate || "";
+    form.elements.paymentStatus.onchange = () => {
+      if (form.elements.paymentStatus.value === "paid") form.elements.amountPaid.value = (state.activeBill.totalPaise / 100).toFixed(2);
+      if (["unpaid", "credit"].includes(form.elements.paymentStatus.value)) form.elements.amountPaid.value = "0";
+      if (form.elements.paymentStatus.value === "partial" && (!form.elements.amountPaid.value || Number(form.elements.amountPaid.value) <= 0)) {
+        form.elements.amountPaid.value = (state.activeBill.totalPaise / 200).toFixed(2);
+      }
+    };
+    paymentDialog.showModal();
+  }
+
+  async function savePaymentUpdate(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const error = $("#payment-error");
+    error.textContent = "";
+    try {
+      const totalPaise = state.activeBill.totalPaise;
+      const status = form.elements.paymentStatus.value;
+      const billType = status === "credit" ? "credit" : "sale";
+      const payment = BillBookBilling.calculatePayment(totalPaise, status, form.elements.amountPaid.value || 0, billType);
+      if (status === "credit") {
+        const updated = {
+          ...state.activeBill,
+          billType: "credit",
+          paymentStatus: "credit",
+          amountPaidPaise: payment.amountPaidPaise,
+          balancePaise: payment.balancePaise,
+          paymentMethod: form.elements.paymentMethod.value,
+          dueDate: form.elements.dueDate.value
+        };
+        await BillBookDB.updateBill(updated);
+        state.activeBill = updated;
+        paymentDialog.close();
+        await refresh();
+        await openSavedBill(updated);
+        showToast("Bill converted to credit.");
+        return;
+      }
+      const updated = {
+        ...state.activeBill,
+        billType,
+        paymentStatus: billType === "credit" ? "credit" : payment.paymentStatus,
+        amountPaidPaise: payment.amountPaidPaise,
+        balancePaise: payment.balancePaise,
+        paymentMethod: form.elements.paymentMethod.value,
+        dueDate: form.elements.dueDate.value
+      };
+      await BillBookDB.updateBill(updated);
+      state.activeBill = updated;
+      paymentDialog.close();
+      await refresh();
+      await openSavedBill(updated);
+      showToast("Payment details updated.");
+    } catch (saveError) {
+      error.textContent = saveError.message || "Could not update payment.";
+    }
   }
 
   async function saveBill(event) {
@@ -279,6 +460,9 @@
     try {
       const result = BillBookBilling.calculate(currentBillLines(), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0);
       if (!result.totalPaise) throw new RangeError("Bill total must be greater than zero.");
+      const billType = billForm.elements.billType.value === "credit" ? "credit" : "sale";
+      const paymentStatus = billForm.elements.paymentStatus.value;
+      const payment = BillBookBilling.calculatePayment(result.totalPaise, paymentStatus, billForm.elements.amountPaid.value || 0, billType);
       const billDate = new Date();
       const bill = {
         id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -289,7 +473,16 @@
         discountPaise: result.discountPaise,
         taxRate: result.taxRate,
         taxPaise: result.taxPaise,
-        totalPaise: result.totalPaise
+        totalPaise: result.totalPaise,
+        billType,
+        customerName: billForm.elements.customerName.value.trim(),
+        customerPhone: billForm.elements.customerPhone.value.trim(),
+        paymentMethod: billForm.elements.paymentMethod.value,
+        paymentStatus: payment.paymentStatus,
+        amountPaidPaise: payment.amountPaidPaise,
+        balancePaise: payment.balancePaise,
+        dueDate: billForm.elements.dueDate.value,
+        notes: billForm.elements.notes.value.trim()
       };
       await BillBookDB.saveBill(bill);
       billDialog.close();
@@ -360,8 +553,11 @@
     try {
       await refresh();
       renderSettings();
+      setGreeting();
+      setNetworkStatus();
       $("#today-label").textContent = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
       $$(".nav-link[data-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
+      $(".brand").addEventListener("click", (event) => { event.preventDefault(); showView("dashboard"); });
       $("#shop-avatar").addEventListener("click", () => showView("settings"));
       $("#new-bill-top").addEventListener("click", openBill);
       $("#quick-new-bill").addEventListener("click", openBill);
@@ -397,10 +593,33 @@
       $("#add-bill-line").addEventListener("click", addBillLine);
       billForm.elements.discount.addEventListener("input", updateBillTotals);
       billForm.elements.taxRate.addEventListener("input", updateBillTotals);
+      billForm.elements.amountPaid.addEventListener("input", updateBillTotals);
       $("#download-invoice").addEventListener("click", downloadInvoice);
       $("#share-invoice").addEventListener("click", shareInvoice);
+      $("#update-payment").addEventListener("click", openPaymentUpdate);
+      $("#payment-form").addEventListener("submit", savePaymentUpdate);
+      billForm.elements.paymentStatus.addEventListener("change", updatePaymentStatus);
+      billForm.elements.billType.addEventListener("change", updateBillType);
+      $("#duplicate-invoice").addEventListener("click", () => {
+        if (!state.activeBill) return;
+        invoiceDialog.close();
+        openBill(state.activeBill, "sale");
+      });
+      $("#credit-invoice").addEventListener("click", () => {
+        if (!state.activeBill) return;
+        invoiceDialog.close();
+        openBill(state.activeBill, "credit");
+      });
       $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
-      [productDialog, billDialog, invoiceDialog].forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
+      [productDialog, billDialog, invoiceDialog, paymentDialog].forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
+      window.addEventListener("online", setNetworkStatus);
+      window.addEventListener("offline", setNetworkStatus);
+      window.addEventListener("popstate", () => {
+        const name = window.location.hash.slice(1);
+        if (["dashboard", "products", "history", "settings"].includes(name)) showView(name);
+      });
+      const initialView = window.location.hash.slice(1);
+      if (["dashboard", "products", "history", "settings"].includes(initialView)) showView(initialView);
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
         navigator.serviceWorker.register("./service-worker.js").catch(showError);
       }

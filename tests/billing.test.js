@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { calculate, toPaise } = require("../scripts/billing.js");
+const { calculate, toPaise, calculatePayment } = require("../scripts/billing.js");
 const { buildUpiUri } = require("../scripts/qr.js");
 
 test("calculates quantities, a rupee discount, and tax on the discounted subtotal", () => {
@@ -38,4 +38,12 @@ test("builds a UPI URI with the exact total and INR currency", () => {
 test("does not create a payment URI for an invalid UPI ID or zero total", () => {
   assert.throws(() => buildUpiUri({ upiId: "invalid" }, { totalPaise: 100, billNumber: "BB-1" }), /valid UPI ID/);
   assert.throws(() => buildUpiUri({ upiId: "shop@upi" }, { totalPaise: 0, billNumber: "BB-1" }), /greater than zero/);
+});
+
+test("calculates unpaid, partial, paid, and credit payment balances", () => {
+  assert.deepEqual(calculatePayment(10000, "unpaid", 0), { paymentStatus: "unpaid", amountPaidPaise: 0, balancePaise: 10000 });
+  assert.deepEqual(calculatePayment(10000, "partial", 40), { paymentStatus: "partial", amountPaidPaise: 4000, balancePaise: 6000 });
+  assert.deepEqual(calculatePayment(10000, "paid", 100), { paymentStatus: "paid", amountPaidPaise: 10000, balancePaise: 0 });
+  assert.deepEqual(calculatePayment(10000, "credit", 0, "credit"), { paymentStatus: "credit", amountPaidPaise: 0, balancePaise: 0 });
+  assert.throws(() => calculatePayment(10000, "paid", 50), /equal the bill total/);
 });

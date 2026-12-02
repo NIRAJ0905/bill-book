@@ -1,4 +1,4 @@
-const CACHE_NAME = "bill-book-shell-v8";
+const CACHE_NAME = "bill-book-shell-v18";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -40,6 +40,19 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (url.pathname.endsWith(".html") || url.pathname === "/" || /\.(js|css|webmanifest)$/.test(url.pathname)) {
+    event.respondWith(
+      fetch(request).then((response) => {
+        if (response.ok && response.type === "basic") {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(request))
+    );
+    return;
+  }
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;

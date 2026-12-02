@@ -9,7 +9,7 @@
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#f6f7f5",
-  "theme_color": "#f6f7f5",
+  "theme_color": "#e87827",
   "categories": ["business", "finance", "productivity"],
   "icons": [
     { "src": "./assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

@@ -20,6 +20,14 @@ test("rounds decimal rupees to paise without floating point drift", () => {
   assert.equal(calculate([{ quantity: 3, unitPrice: 0.1 }], 0, 0).totalPaise, 30);
 });
 
+test("supports precise weight quantities and preserves their inventory scale", () => {
+  const bill = calculate([{ name: "Rice", quantity: 1.25, unit: "kg", unitPricePaise: 10000 }], 0, 0);
+  assert.equal(bill.items[0].quantityMilli, 1250);
+  assert.equal(bill.items[0].lineTotalPaise, 12500);
+  assert.throws(() => calculate([{ quantity: 1.25, unit: "piece", unitPricePaise: 100 }], 0, 0), /whole numbers/);
+  assert.throws(() => calculate([{ quantity: 0.0001, unit: "kg", unitPricePaise: 100 }], 0, 0), /0.001/);
+});
+
 test("rejects discounts above subtotal, invalid quantities, and excessive tax", () => {
   assert.throws(() => calculate([{ quantity: 1, unitPricePaise: 100 }], 2, 0), /Discount/);
   assert.throws(() => calculate([{ quantity: 1.5, unitPricePaise: 100 }], 0, 0), /whole number/);

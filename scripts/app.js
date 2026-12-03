@@ -4,13 +4,15 @@
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const money = BillBookInvoice.money;
   const dateKey = (date = new Date()) => `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`;
-  const state = { products: [], bills: [], settings: null, activeBill: null, activeQr: null, toastTimer: null };
+  const state = { products: [], bills: [], settings: null, activeBill: null, activeQr: null, activeStockProduct: null, toastTimer: null };
   const productDialog = $("#product-dialog");
   const billDialog = $("#bill-dialog");
   const invoiceDialog = $("#invoice-dialog");
   const paymentDialog = $("#payment-dialog");
+  const stockDialog = $("#stock-dialog");
   const productForm = $("#product-form");
   const billForm = $("#bill-form");
+  const stockForm = $("#stock-form");
 
   function showError(error) {
     console.error(error);
@@ -56,6 +58,10 @@
     }
   }
 
+  function formatQuantity(quantity, unit) {
+    return `${Number(quantity).toLocaleString("en-IN", { maximumFractionDigits: 3 })} ${unit || "piece"}`;
+  }
+
   function openProduct(product) {
     productForm.reset();
     $("#product-error").textContent = "";
@@ -63,32 +69,87 @@
     productForm.elements.name.value = product ? product.name : "";
     productForm.elements.price.value = product ? (product.pricePaise / 100).toFixed(2) : "";
     productForm.elements.costPrice.value = product && Number.isSafeInteger(product.costPricePaise) ? (product.costPricePaise / 100).toFixed(2) : "";
+    productForm.elements.category.value = product ? product.category || "" : "";
+    productForm.elements.sku.value = product ? product.sku || "" : "";
+    productForm.elements.barcode.value = product ? product.barcode || "" : "";
+    productForm.elements.unit.value = product ? product.unit || "piece" : "piece";
+    productForm.elements.unit.disabled = Boolean(product && product.trackStock);
+    const quantityStep = ["kg", "litre"].includes(productForm.elements.unit.value) ? "0.001" : "1";
+    productForm.elements.openingStock.step = quantityStep;
+    productForm.elements.lowStock.step = quantityStep;
+    productForm.elements.openingStock.value = product && product.trackStock ? String(BillBookInventory.quantityFromMilli(product.stockMilli)) : "";
+    productForm.elements.openingStock.disabled = Boolean(product);
+    productForm.elements.openingStock.placeholder = product ? (product.trackStock ? "Manage in Adjust stock" : "Manage in Adjust stock") : "Optional";
+    productForm.elements.lowStock.value = product ? String(BillBookInventory.quantityFromMilli(product.lowStockMilli || 0)) : "0";
+    $("#stock-form-hint").textContent = product
+      ? "Use Adjust stock in the product list to set opening stock or record a stock change."
+      : "Stock is optional. Tracked products cannot be sold below zero; use Adjust stock to record later changes.";
     $("#product-dialog-title").textContent = product ? "Edit product" : "Add a product";
     productDialog.showModal();
   }
 
   function renderProducts() {
     const query = $("#product-search").value.trim().toLocaleLowerCase();
-    const products = state.products.filter((product) => product.name.toLocaleLowerCase().includes(query));
+    const categoryFilter = $("#category-filter").value;
+    const categories = [...new Set(state.products.map((product) => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const currentCategory = categoryFilter;
+    $("#category-filter").replaceChildren(new Option("All categories", ""), ...categories.map((category) => new Option(category, category)));
+    $("#category-filter").value = categories.includes(currentCategory) ? currentCategory : "";
+    const products = state.products.filter((product) => {
+      const searchText = [product.name, product.sku, product.barcode, product.category].filter(Boolean).join(" ").toLocaleLowerCase();
+      return searchText.includes(query) && (!$("#category-filter").value || product.category === $("#category-filter").value);
+    });
+    productForm.elements.unit.addEventListener("change", () => {
+      const step = ["kg", "litre"].includes(productForm.elements.unit.value) ? "0.001" : "1";
+      productForm.elements.openingStock.step = step;
+      productForm.elements.lowStock.step = step;
+    });
     $("#products-count-pill").textContent = String(products.length);
     $("#product-count").textContent = String(state.products.length);
+    const lowStockProducts = state.products.filter((product) => product.trackStock && product.stockMilli <= (product.lowStockMilli || 0));
+    $("#stock-alert-summary").textContent = lowStockProducts.length
+      ? `${lowStockProducts.length} low-stock ${lowStockProducts.length === 1 ? "alert" : "alerts"} · stock is shown in product units`
+      : "Prices are shown in Indian Rupees";
     const tbody = $("#products-table");
     tbody.replaceChildren(...products.map((product) => {
       const row = document.createElement("tr");
       const name = document.createElement("td");
       name.className = "product-name-cell";
-      name.textContent = product.name;
+      const productName = document.createElement("strong");
+      productName.textContent = product.name;
+      const productCode = document.createElement("small");
+      productCode.textContent = [product.sku && `SKU ${product.sku}`, product.barcode && `Barcode ${product.barcode}`].filter(Boolean).join(" · ");
+      name.append(productName);
+      if (productCode.textContent) name.append(productCode);
+      const category = document.createElement("td");
+      category.className = "muted-cell";
+      category.textContent = product.category || "Uncategorised";
       const price = document.createElement("td");
       price.className = "amount-cell";
       price.textContent = money(product.pricePaise);
       const cost = document.createElement("td");
       cost.className = "muted-cell";
       cost.textContent = Number.isSafeInteger(product.costPricePaise) ? money(product.costPricePaise) : "Not set";
-      const created = document.createElement("td");
-      created.className = "muted-cell";
-      created.textContent = new Date(product.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+      const stock = document.createElement("td");
+      stock.className = "muted-cell";
+      if (product.trackStock) {
+        stock.textContent = formatQuantity(BillBookInventory.quantityFromMilli(product.stockMilli), product.unit);
+        if (product.stockMilli <= (product.lowStockMilli || 0)) {
+          const alert = document.createElement("small");
+          alert.className = "stock-low";
+          alert.textContent = "Low stock";
+          stock.append(alert);
+        }
+      } else {
+        stock.textContent = "Not tracked";
+      }
       const actions = document.createElement("td");
       actions.className = "row-actions";
+      const adjust = document.createElement("button");
+      adjust.className = "row-action";
+      adjust.type = "button";
+      adjust.textContent = "Adjust stock";
+      adjust.addEventListener("click", () => openStockAdjustment(product).catch(showError));
       const edit = document.createElement("button");
       edit.className = "row-action";
       edit.type = "button";
@@ -106,13 +167,13 @@
           showToast("Product deleted.");
         } catch (error) { showError(error); }
       });
-      actions.append(edit, remove);
-      row.append(name, price, cost, created, actions);
+      actions.append(adjust, edit, remove);
+      row.append(name, category, price, cost, stock, actions);
       return row;
     }));
     const empty = $("#products-empty");
     empty.classList.toggle("hidden", products.length > 0);
-    if (!products.length && query) {
+    if (!products.length && (query || $("#category-filter").value)) {
       $("strong", empty).textContent = "No matching products";
       $("p", empty).textContent = "Try another search term.";
       $("#empty-add-product").classList.add("hidden");
@@ -121,6 +182,40 @@
       $("p", empty).textContent = "Add your first product to start making bills.";
       $("#empty-add-product").classList.remove("hidden");
     }
+  }
+
+  async function openStockAdjustment(product) {
+    state.activeStockProduct = product;
+    stockForm.reset();
+    $("#stock-error").textContent = "";
+    $("#stock-dialog-title").textContent = `Adjust ${product.name}`;
+    $("#stock-current").textContent = product.trackStock
+      ? `Current stock: ${formatQuantity(BillBookInventory.quantityFromMilli(product.stockMilli), product.unit)}`
+      : `Stock is not tracked yet. Enter an opening quantity in ${product.unit || "piece"}.`;
+    stockForm.elements.stock.value = product.trackStock ? String(BillBookInventory.quantityFromMilli(product.stockMilli)) : "0";
+    stockForm.elements.stock.step = ["kg", "litre"].includes(product.unit) ? "0.001" : "1";
+    stockForm.elements.stock.min = "0";
+    const movements = await BillBookDB.getInventoryMovements(product.id);
+    const container = $("#stock-movements");
+    if (!movements.length) {
+      container.textContent = "No stock activity recorded yet.";
+    } else {
+      container.replaceChildren(...movements.slice(0, 10).map((movement) => {
+        const row = document.createElement("div");
+        row.className = "movement-row";
+        const details = document.createElement("span");
+        const reason = document.createElement("strong");
+        reason.textContent = movement.reason;
+        const date = document.createElement("small");
+        date.textContent = new Date(movement.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+        details.append(reason, date);
+        const amount = document.createElement("b");
+        amount.textContent = `${movement.deltaMilli > 0 ? "+" : ""}${formatQuantity(BillBookInventory.quantityFromMilli(movement.deltaMilli), product.unit)}`;
+        row.append(details, amount);
+        return row;
+      }));
+    }
+    stockDialog.showModal();
   }
 
   function getSales() {
@@ -278,10 +373,10 @@
     }));
     chart.setAttribute("aria-label", `${period} sales trend, peak ${money(maxValue)}`);
 
-    renderReportList("#report-top-products", report.topProducts, "No product sales in this period.", (row) => `${row.quantity} units · ${money(row.revenuePaise)}`);
+    renderReportList("#report-top-products", report.topProducts, "No product sales in this period.", (row) => `${formatQuantity(row.quantity, row.unit)} · ${money(row.revenuePaise)}`);
     renderReportList("#report-payment-methods", report.paymentMethods, "No payments recorded in this period.", (row) => money(row.amountPaise));
     renderReportList("#report-tax-rates", report.taxRates, "No tax recorded in this period.", (row) => money(row.amountPaise));
-    renderReportList("#report-low-sales", report.lowSales, "No products with low sales.", (row) => `${row.units30} units`);
+    renderReportList("#report-low-sales", report.lowSales, "No products with low sales.", (row) => formatQuantity(row.units30, row.unit));
     renderReportList("#report-inactive", report.inactive, "Every product sold in the last 30 days.", () => "0 units");
   }
 
@@ -300,10 +395,18 @@
     state.products.forEach((product) => {
       const option = document.createElement("option");
       option.value = product.id;
-      option.textContent = `${product.name} · ${money(product.pricePaise)}`;
+      const code = product.sku || product.barcode;
+      const stock = product.trackStock ? ` · ${formatQuantity(BillBookInventory.quantityFromMilli(product.stockMilli), product.unit)}` : "";
+      option.textContent = `${product.name}${code ? ` · ${code}` : ""} · ${money(product.pricePaise)}${stock}`;
       select.append(option);
     });
-    select.addEventListener("change", updateBillTotals);
+    select.addEventListener("change", () => {
+      const product = state.products.find((item) => item.id === select.value);
+      const quantityInput = $('input[type="number"]', line);
+      quantityInput.step = product && ["kg", "litre"].includes(product.unit) ? "0.001" : "1";
+      quantityInput.min = product && ["kg", "litre"].includes(product.unit) ? "0.001" : "1";
+      updateBillTotals();
+    });
     $('input[type="number"]', line).addEventListener("input", updateBillTotals);
     $(".remove-line", line).addEventListener("click", () => {
       line.remove();
@@ -321,7 +424,8 @@
       return [{
         id: product.id,
         name: product.name,
-        quantity: $('input[type="number"]', line).value,
+        quantity: Number($('input[type="number"]', line).value),
+        unit: product.unit || "piece",
         unitPricePaise: product.pricePaise,
         costPricePaise: Number.isSafeInteger(product.costPricePaise) ? product.costPricePaise : null
       }];
@@ -331,7 +435,7 @@
   function updateBillTotals() {
     let result;
     try {
-      result = BillBookBilling.calculate(currentBillLines().map((line) => ({ ...line, quantity: Math.max(1, Number(line.quantity) || 1) })), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0);
+      result = BillBookBilling.calculate(currentBillLines(), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0);
     } catch (error) {
       if (error.message.includes("at least one")) result = { subtotalPaise: 0, discountPaise: 0, taxPaise: 0, totalPaise: 0, items: [] };
       else {
@@ -342,7 +446,7 @@
     $("#bill-error").textContent = "";
     $$(".bill-line", $("#bill-lines")).forEach((line) => {
       const product = state.products.find((item) => item.id === $("select", line).value);
-      $(".line-price", line).textContent = product ? money(product.pricePaise * (Number($('input[type="number"]', line).value) || 0)) : money(0);
+      $(".line-price", line).textContent = product ? money(Math.round(product.pricePaise * (Number($('input[type="number"]', line).value) || 0))) : money(0);
     });
     $("#bill-subtotal").textContent = money(result.subtotalPaise);
     $("#bill-discount").textContent = `− ${money(result.discountPaise)}`;
@@ -399,6 +503,7 @@
       return;
     }
     billForm.reset();
+    $("#bill-barcode-entry").value = "";
     $("#bill-lines").replaceChildren();
     $("#bill-error").textContent = "";
     $("#bill-dialog-title").textContent = sourceBill ? "Duplicate bill" : "Create a bill";
@@ -498,11 +603,11 @@
           paymentMethod: form.elements.paymentMethod.value,
           dueDate: form.elements.dueDate.value
         };
-        await BillBookDB.updateBill(updated);
-        state.activeBill = updated;
+        const saved = await BillBookDB.updateBill(updated);
+        state.activeBill = saved;
         paymentDialog.close();
         await refresh();
-        await openSavedBill(updated);
+        await openSavedBill(saved);
         showToast("Bill converted to credit.");
         return;
       }
@@ -515,11 +620,11 @@
         paymentMethod: form.elements.paymentMethod.value,
         dueDate: form.elements.dueDate.value
       };
-      await BillBookDB.updateBill(updated);
-      state.activeBill = updated;
+      const saved = await BillBookDB.updateBill(updated);
+      state.activeBill = saved;
       paymentDialog.close();
       await refresh();
-      await openSavedBill(updated);
+      await openSavedBill(saved);
       showToast("Payment details updated.");
     } catch (saveError) {
       error.textContent = saveError.message || "Could not update payment.";
@@ -536,7 +641,7 @@
       const paymentStatus = billForm.elements.paymentStatus.value;
       const payment = BillBookBilling.calculatePayment(result.totalPaise, paymentStatus, billForm.elements.amountPaid.value || 0, billType);
       const billDate = new Date();
-      const bill = {
+      let bill = {
         id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         billNumber: await BillBookDB.nextBillNumber(dateKey(billDate)),
         createdAt: billDate.toISOString(),
@@ -556,7 +661,7 @@
         dueDate: billForm.elements.dueDate.value,
         notes: billForm.elements.notes.value.trim()
       };
-      await BillBookDB.saveBill(bill);
+      bill = await BillBookDB.saveBill(bill);
       billDialog.close();
       await refresh();
       await openSavedBill(bill);
@@ -606,6 +711,16 @@
     } catch (error) { showError(error); }
   }
 
+  function downloadProductCsv(contents, filename) {
+    const url = URL.createObjectURL(new Blob([contents], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(filename.includes("template") ? "CSV template downloaded." : "Products exported.");
+  }
+
   async function shareInvoice() {
     try {
       const blob = await BillBookInvoice.createBlob(state.settings, state.activeBill, state.activeQr);
@@ -640,6 +755,7 @@
       $("#empty-create-bill").addEventListener("click", openBill);
       $$("[data-go]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.go)));
       $("#product-search").addEventListener("input", renderProducts);
+      $("#category-filter").addEventListener("change", renderProducts);
       $("#bill-search").addEventListener("input", renderBills);
       $("#report-period").addEventListener("change", renderReports);
       $("#settings-form").addEventListener("submit", saveSettings);
@@ -650,14 +766,36 @@
         const price = Number(form.elements.price.value);
         const costPriceInput = form.elements.costPrice.value.trim();
         const costPrice = costPriceInput === "" ? null : Number(costPriceInput);
+        const openingStockInput = form.elements.openingStock.value.trim();
+        const lowStockInput = form.elements.lowStock.value.trim();
+        const openingStock = openingStockInput === "" ? null : Number(openingStockInput);
+        const lowStock = lowStockInput === "" ? 0 : Number(lowStockInput);
+        const unit = form.elements.unit.value;
         const error = $("#product-error");
-        if (!name || !Number.isFinite(price) || price <= 0 || (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0))) {
-          error.textContent = "Enter a product name, a selling price greater than ₹0, and a valid cost price if provided.";
+        if (!name || !Number.isFinite(price) || price <= 0 || price > 9999999 || (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0 || costPrice > 9999999)) ||
+            (openingStock !== null && (!Number.isFinite(openingStock) || openingStock < 0)) || !Number.isFinite(lowStock) || lowStock < 0) {
+          error.textContent = "Enter a product name, valid prices, and non-negative stock quantities.";
           return;
         }
         try {
           const existing = state.products.find((product) => product.id === form.elements.id.value);
-          await BillBookDB.saveProduct({ id: existing ? existing.id : (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`), name, pricePaise: BillBookBilling.toPaise(price), costPricePaise: costPrice === null ? null : BillBookBilling.toPaise(costPrice), createdAt: existing ? existing.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString() });
+          const product = {
+            id: existing ? existing.id : (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
+            name,
+            sku: form.elements.sku.value.trim(),
+            barcode: form.elements.barcode.value.trim(),
+            category: form.elements.category.value.trim(),
+            unit: existing && existing.trackStock ? existing.unit : unit,
+            pricePaise: BillBookBilling.toPaise(price),
+            costPricePaise: costPrice === null ? null : BillBookBilling.toPaise(costPrice),
+            trackStock: existing ? Boolean(existing.trackStock) : openingStock !== null,
+            stockMilli: existing ? existing.stockMilli : openingStock === null ? null : BillBookInventory.quantityToMilli(openingStock, unit, true),
+            lowStockMilli: BillBookInventory.quantityToMilli(lowStock, existing && existing.trackStock ? existing.unit : unit, true),
+            createdAt: existing ? existing.createdAt : new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          };
+          BillBookInventory.validateProductCodes([product], state.products.filter((item) => item.id !== product.id));
+          await BillBookDB.saveProduct(product);
           productDialog.close();
           await refresh();
           renderProducts();
@@ -665,6 +803,67 @@
         } catch (saveError) { error.textContent = saveError.message || "Could not save this product."; }
       });
       $("#bill-form").addEventListener("submit", saveBill);
+      stockForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        $("#stock-error").textContent = "";
+        try {
+          const product = state.activeStockProduct;
+          if (!product) throw new Error("Choose a product to adjust.");
+          const unit = product.unit || "piece";
+          const stockMilli = BillBookInventory.quantityToMilli(stockForm.elements.stock.value, unit, true);
+          const reason = stockForm.elements.reason.value.trim();
+          if (!reason) throw new RangeError("Enter a reason for this stock adjustment.");
+          await BillBookDB.adjustStock(product.id, stockMilli, reason);
+          stockDialog.close();
+          await refresh();
+          renderProducts();
+          showToast("Stock adjusted and recorded.");
+        } catch (error) {
+          $("#stock-error").textContent = error.message || "Could not adjust stock.";
+        }
+      });
+      $("#import-products").addEventListener("click", () => $("#product-import-file").click());
+      $("#product-import-file").addEventListener("change", async (event) => {
+        const input = event.currentTarget;
+        const file = input.files[0];
+        if (!file) return;
+        try {
+          const imported = BillBookInventory.parseProductCsv(await file.text());
+          BillBookInventory.validateProductCodes(imported, state.products);
+          const now = new Date().toISOString();
+          const records = imported.map((product) => ({
+            ...product,
+            id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+            createdAt: now,
+            updatedAt: now
+          }));
+          await BillBookDB.importProducts(records);
+          await refresh();
+          showToast(`${records.length} ${records.length === 1 ? "product" : "products"} imported.`);
+        } catch (error) {
+          console.error(error);
+          showToast(error.message || "Could not import products.");
+        } finally {
+          input.value = "";
+        }
+      });
+      $("#export-products").addEventListener("click", () => downloadProductCsv(BillBookInventory.exportProductCsv(state.products), "bill-book-products.csv"));
+      $("#download-product-template").addEventListener("click", () => downloadProductCsv(BillBookInventory.exportProductCsv([]), "bill-book-products-template.csv"));
+      $("#bill-barcode-entry").addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        const code = event.currentTarget.value.trim().toLocaleLowerCase();
+        const product = state.products.find((item) => [item.sku, item.barcode].some((value) => value && value.toLocaleLowerCase() === code));
+        if (!product) {
+          showToast("No product matches that SKU or barcode.");
+          return;
+        }
+        let line = [...$$(".bill-line", $("#bill-lines"))].find((item) => !$("select", item).value);
+        if (!line) line = addBillLine();
+        $("select", line).value = product.id;
+        $("select", line).dispatchEvent(new Event("change"));
+        event.currentTarget.value = "";
+      });
       $("#add-bill-line").addEventListener("click", addBillLine);
       billForm.elements.discount.addEventListener("input", updateBillTotals);
       billForm.elements.taxRate.addEventListener("input", updateBillTotals);
@@ -686,7 +885,7 @@
         openBill(state.activeBill, "credit");
       });
       $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
-      [productDialog, billDialog, invoiceDialog, paymentDialog].forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
+      [productDialog, billDialog, invoiceDialog, paymentDialog, stockDialog].forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
       window.addEventListener("online", setNetworkStatus);
       window.addEventListener("offline", setNetworkStatus);
       window.addEventListener("popstate", () => {

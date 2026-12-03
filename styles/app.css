@@ -16,6 +16,7 @@
 }
 
 * { box-sizing: border-box; }
+.hidden { display: none !important; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--paper); color: var(--ink); }
 button, input, textarea, select { font: inherit; }
 button { color: inherit; }
@@ -125,6 +126,12 @@ h1 { margin: 13px 0 5px; font-family: Manrope, "DM Sans", sans-serif; font-size:
 .page-heading-row h1 { margin-top: 12px; }
 .table-panel { margin-top: 27px; overflow: hidden; }
 .table-toolbar { display: flex; min-height: 83px; align-items: center; justify-content: space-between; gap: 18px; padding: 15px 21px; }
+.inventory-toolbar { align-items: flex-start; }
+.product-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
+.product-toolbar-actions .search-box { width: 190px; }
+.category-filter { min-height: 35px; max-width: 150px; padding: 0 9px; border: 1px solid #e8ece8; border-radius: 6px; background: #fff; color: #58645c; font-size: 10px; }
+.product-toolbar-actions .button { min-height: 35px; padding: 0 10px; font-size: 9px; }
+.stock-alert-summary { color: #a65b18 !important; }
 .table-toolbar h2 { display: flex; align-items: center; gap: 8px; }
 .count-pill { display: inline-grid; min-width: 22px; height: 20px; place-items: center; padding: 0 6px; border-radius: 12px; background: #fff0e3; color: var(--green); font-family: "DM Sans", sans-serif; font-size: 9px; }
 .search-box { display: flex; width: 220px; height: 35px; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid #e8ece8; border-radius: 6px; color: #9ca69e; }
@@ -138,6 +145,9 @@ thead { background: #f8f9f7; }
 th { height: 38px; padding: 0 20px; color: #929b94; font-size: 8px; font-weight: 700; letter-spacing: .9px; white-space: nowrap; }
 td { height: 54px; padding: 8px 20px; border-top: 1px solid #eff1ee; color: #58645c; font-size: 10px; white-space: nowrap; }
 .product-name-cell, .bill-number-cell { color: #2b3b31; font-size: 11px; font-weight: 700; }
+.product-name-cell strong, .product-name-cell small, .stock-low { display: block; }
+.product-name-cell small { margin-top: 4px; color: #929b94; font-size: 9px; font-weight: 500; }
+.stock-low { margin-top: 4px; color: #b94e42; font-size: 9px; font-weight: 700; }
 .amount-cell { color: #263b2f; font-weight: 700; }
 .muted-cell { color: #8b958d; }
 .row-actions { text-align: right; }
@@ -167,6 +177,8 @@ td { height: 54px; padding: 8px 20px; border-top: 1px solid #eff1ee; color: #586
 .field-label input, .field-label textarea, .field-label select { width: 100%; min-height: 40px; padding: 10px 11px; border: 1px solid #e4e9e4; border-radius: 6px; background: #fff; color: #26352c; font-size: 11px; font-weight: 400; letter-spacing: 0; resize: vertical; }
 .field-label textarea { min-height: 70px; }
 .field-label input::placeholder, .field-label textarea::placeholder { color: #a6aea7; }
+.field-label input:disabled, .field-label select:disabled { background: #f7f8f6; color: #929b94; }
+.form-hint { margin: -7px 0 0; color: #879189; font-size: 10px; line-height: 1.5; }
 .settings-form { display: grid; gap: 18px; padding-top: 22px; }
 .form-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .settings-note { display: flex; gap: 8px; padding: 11px 12px; border-radius: 6px; background: #fff8f2; color: #7d6c60; font-size: 9px; }
@@ -184,6 +196,7 @@ td { height: 54px; padding: 8px 20px; border-top: 1px solid #eff1ee; color: #586
 .app-dialog .form-actions { margin-top: 2px; }
 .bill-dialog { width: min(540px, calc(100% - 28px)); }
 .bill-shop-note { margin: -7px 0 0; color: #879189; font-size: 10px; }
+.barcode-entry { margin-top: -3px; }
 .bill-items-heading, .bill-line { display: grid; grid-template-columns: minmax(100px, 1fr) 63px 81px 26px; align-items: center; gap: 8px; }
 .bill-items-heading { padding-bottom: 7px; color: #929b94; font-size: 8px; font-weight: 700; letter-spacing: .7px; }
 .bill-items-heading span:nth-child(2), .bill-items-heading span:nth-child(3) { text-align: center; }
@@ -225,6 +238,14 @@ td { height: 54px; padding: 8px 20px; border-top: 1px solid #eff1ee; color: #586
 .bill-status-unpaid { background: #fbeaea; color: #ae4d45; }
 .bill-status-credit { background: #edeaf7; color: #65558a; }
 .outstanding-icon { background: #fff1df; color: #a65b18; }
+.stock-current { margin: -8px 0 0; color: #667269; font-size: 11px; }
+.movement-history { padding: 12px; border: 1px solid #edf0ed; border-radius: 8px; background: #fafbf9; }
+.movement-history h3 { margin: 0 0 9px; color: #48564d; font-size: 11px; }
+.movement-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #edf0ed; color: #647168; font-size: 10px; }
+.movement-row span, .movement-row strong, .movement-row small { display: block; }
+.movement-row strong { color: #46534a; font-size: 10px; font-weight: 600; }
+.movement-row small { margin-top: 4px; color: #929b94; font-size: 9px; }
+.movement-row b { flex: 0 0 auto; color: #526457; font-size: 10px; }
 .toast { position: fixed; z-index: 9; right: 24px; bottom: 24px; max-width: min(360px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 8px; background: #5f351c; color: #fff; box-shadow: 0 8px 25px rgba(95,53,28,.2); font-size: 11px; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .2s, transform .2s; }
 .toast.visible { opacity: 1; transform: translateY(0); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
@@ -287,6 +308,11 @@ td { height: 54px; padding: 8px 20px; border-top: 1px solid #eff1ee; color: #586
   .page-heading-row .page-subtitle { max-width: 215px; }
   .table-panel { margin-top: 20px; }
   .table-toolbar { min-height: 74px; gap: 9px; padding: 12px; }
+  .inventory-toolbar { align-items: stretch; }
+  .product-toolbar-actions { justify-content: flex-start; }
+  .product-toolbar-actions .search-box { width: 100%; }
+  .product-toolbar-actions .category-filter { max-width: none; flex: 1 1 100%; }
+  .product-toolbar-actions .button { flex: 1; }
   .table-toolbar h2 { font-size: 12px; }
   .table-toolbar p { font-size: 8px; }
   .search-box { width: min(42%, 170px); height: 33px; padding: 0 7px; }

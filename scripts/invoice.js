@@ -6,7 +6,8 @@
   function createSvg(settings, bill, qrDataUrl) {
     const lines = bill.items.map((item, index) => {
       const y = 438 + index * 54;
-      return `<text x="64" y="${y}" font-size="19" fill="#263a31">${escapeXml(item.name)}</text><text x="602" y="${y}" text-anchor="end" font-size="18" fill="#65736c">${item.quantity} × ${money(item.unitPricePaise)}</text><text x="836" y="${y}" text-anchor="end" font-size="19" font-weight="700" fill="#263a31">${money(item.lineTotalPaise)}</text>`;
+      const quantity = Number(item.quantity).toLocaleString("en-IN", { maximumFractionDigits: 3 });
+      return `<text x="64" y="${y}" font-size="19" fill="#263a31">${escapeXml(item.name)}</text><text x="602" y="${y}" text-anchor="end" font-size="18" fill="#65736c">${quantity} ${escapeXml(item.unit || "piece")} × ${money(item.unitPricePaise)}</text><text x="836" y="${y}" text-anchor="end" font-size="19" font-weight="700" fill="#263a31">${money(item.lineTotalPaise)}</text>`;
     }).join("");
     const rowsEnd = 438 + bill.items.length * 54;
     const totalsStart = rowsEnd + 36;

@@ -94,7 +94,7 @@
         const lineTotalPaise = item.lineTotalPaise || (item.unitPricePaise || 0) * quantity;
         const allocatedDiscount = itemSubtotal ? Math.round((bill.discountPaise || 0) * lineTotalPaise / itemSubtotal) : 0;
         const revenuePaise = lineTotalPaise - allocatedDiscount;
-        const entry = topProducts.get(item.id) || { id: item.id, name: item.name, quantity: 0, revenuePaise: 0 };
+        const entry = topProducts.get(item.id) || { id: item.id, name: item.name, unit: item.unit || "piece", quantity: 0, revenuePaise: 0 };
         entry.quantity += sign * quantity;
         entry.revenuePaise += sign * revenuePaise;
         topProducts.set(item.id, entry);
@@ -102,7 +102,7 @@
         const cost = Number.isSafeInteger(item.costPricePaise) ? item.costPricePaise : null;
         if (cost !== null) {
           costedQuantity += quantity;
-          profitPaise += sign * (revenuePaise - cost * quantity);
+          profitPaise += sign * (revenuePaise - Math.round(cost * quantity));
         }
       });
     });

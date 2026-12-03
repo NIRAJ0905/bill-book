@@ -10,10 +10,14 @@
     if (!Array.isArray(lines) || lines.length === 0) throw new RangeError("Add at least one product.");
     const items = lines.map((line) => {
       const quantity = Number(line.quantity);
-      if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 99999) throw new RangeError("Quantity must be a whole number between 1 and 99,999.");
+      const unit = line.unit || "piece";
+      if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 99999) throw new RangeError("Quantity must be greater than zero and no more than 99,999.");
+      if (!["kg", "litre"].includes(unit) && !Number.isInteger(quantity)) throw new RangeError("Piece and box quantities must be whole numbers.");
+      const quantityMilli = Math.round(quantity * 1000);
+      if (quantityMilli < 1 || Math.abs(quantity * 1000 - quantityMilli) > 1e-7) throw new RangeError("Quantity must be at least 0.001 and have at most 3 decimal places.");
       const unitPricePaise = Number.isSafeInteger(line.unitPricePaise) ? line.unitPricePaise : toPaise(line.unitPrice);
       if (unitPricePaise < 1) throw new RangeError("Product price must be greater than zero.");
-      return { ...line, quantity, unitPricePaise, lineTotalPaise: unitPricePaise * quantity };
+      return { ...line, unit, quantity, quantityMilli, unitPricePaise, lineTotalPaise: Math.round(unitPricePaise * quantity) };
     });
     const subtotalPaise = items.reduce((sum, item) => sum + item.lineTotalPaise, 0);
     const discountPaise = toPaise(discountRupees || 0);

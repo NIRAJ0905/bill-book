@@ -30,16 +30,19 @@ Deploy the folder to a static host with HTTPS, open the URL in Chrome on Android
 - Shop profile, searchable product catalogue, and add/edit/delete product actions.
 - Multi-item bills with quantities, rupee discounts, percentage tax on the discounted subtotal, and unique daily bill numbers.
 - Bill history search and today/previous sales summaries.
+- Sales reports for day, week, and month, including collected cash, estimated gross profit, tax, payment methods, and top products.
+- Low-sales and inactive-product lists based on net units sold in the last 30 days.
+- Optional product cost prices for estimated profit reports.
 - UPI payment QR with the bill's exact INR total. It only creates a payment URI/QR; payment is completed separately in a UPI app.
 - Invoice image download and native file sharing where supported.
 - Responsive mobile layout, installable manifest, app icons, and versioned offline app-shell cache.
 
 ## Data and calculation notes
 
-All amounts are stored as integer paise. A bill saves product name and price snapshots so later catalogue edits cannot alter old invoices. The default tax calculation is `round((subtotal - discount) × tax rate)` in paise. This is a general bill calculator, not a GST compliance or tax-filing tool; configure tax according to your shop's requirements.
+All amounts are stored as integer paise. A bill saves product name, selling price, and (when entered) cost price snapshots so later catalogue edits cannot alter old invoices or profit reports. Estimated gross profit excludes tax and only includes bill lines with a saved cost price; older bills without cost snapshots are omitted from profit and shown as incomplete cost coverage. Credit notes reduce sales, product units, tax, and collected cash. The default tax calculation is `round((subtotal - discount) × tax rate)` in paise. This is a general bill calculator, not a GST compliance or tax-filing tool; configure tax according to your shop's requirements.
 
 Data is local to the browser profile and device. Clearing browser/site data can remove it. Export/backup and multi-device synchronization are not included.
 
 ## Tests
 
-`npm test` checks paise precision, subtotal/discount/tax calculations, invalid inputs, and UPI URI contents.
+`npm test` checks paise precision, billing/payment calculations, UPI URI contents, and report totals across returns and date ranges.

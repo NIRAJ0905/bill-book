@@ -12,10 +12,11 @@
     <title>Bill Book — Shop billing, made simple</title>
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles/app.css?v=18">
+    <link rel="stylesheet" href="./styles/app.css?v=21">
     <script defer src="./assets/vendor/qrcode.js"></script>
     <script defer src="./scripts/db.js"></script>
     <script defer src="./scripts/billing.js"></script>
+    <script defer src="./scripts/reports.js"></script>
     <script defer src="./scripts/qr.js"></script>
     <script defer src="./scripts/invoice.js"></script>
     <script defer src="./scripts/app.js"></script>
@@ -32,6 +33,7 @@
           <button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Overview</button>
           <button class="nav-link" data-view="products"><span class="nav-icon">▦</span>Products</button>
           <button class="nav-link" data-view="history"><span class="nav-icon">◷</span>Bill history</button>
+          <button class="nav-link" data-view="reports"><span class="nav-icon">▥</span>Reports</button>
         </nav>
         <div class="sidebar-bottom">
           <div class="offline-card"><span class="status-dot"></span><span><strong>Works offline</strong><small>Your data stays on this device</small></span></div>
@@ -66,8 +68,28 @@
 
         <section class="view" id="view-products">
           <div class="page-heading-row"><div><div class="eyebrow"><span class="eyebrow-line"></span>YOUR CATALOGUE</div><h1>Products<span class="title-period">.</span></h1><p class="page-subtitle">Manage the items you sell every day.</p></div><button class="button button-primary" id="add-product-button"><span class="button-plus">＋</span> Add product</button></div>
-          <section class="panel table-panel"><div class="table-toolbar"><div><h2>All products <span class="count-pill" id="products-count-pill">0</span></h2><p>Prices are shown in Indian Rupees</p></div><label class="search-box"><span>⌕</span><input id="product-search" type="search" placeholder="Find a product…" autocomplete="off"></label></div><div class="table-scroll"><table><thead><tr><th>PRODUCT</th><th>PRICE</th><th>ADDED</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="products-table"></tbody></table></div><div class="empty-state hidden" id="products-empty"><span class="empty-icon">▦</span><strong>No products yet</strong><p>Add your first product to start making bills.</p><button class="button button-secondary" id="empty-add-product">Add a product <span>＋</span></button></div></section>
+          <section class="panel table-panel"><div class="table-toolbar"><div><h2>All products <span class="count-pill" id="products-count-pill">0</span></h2><p>Prices are shown in Indian Rupees</p></div><label class="search-box"><span>⌕</span><input id="product-search" type="search" placeholder="Find a product…" autocomplete="off"></label></div><div class="table-scroll"><table><thead><tr><th>PRODUCT</th><th>SELL PRICE</th><th>COST PRICE</th><th>ADDED</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="products-table"></tbody></table></div><div class="empty-state hidden" id="products-empty"><span class="empty-icon">▦</span><strong>No products yet</strong><p>Add your first product to start making bills.</p><button class="button button-secondary" id="empty-add-product">Add a product <span>＋</span></button></div></section>
           <footer class="page-footer"><span>Bill Book keeps your shop running, even offline.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
+        </section>
+
+        <section class="view" id="view-reports">
+          <div class="page-heading-row"><div><div class="eyebrow"><span class="eyebrow-line"></span>YOUR BUSINESS PERFORMANCE</div><h1>Reports<span class="title-period">.</span></h1><p class="page-subtitle">Sales, cash flow, profit, tax, and product trends.</p></div><label class="report-period field-label">REPORT PERIOD<select id="report-period"><option value="day">Today</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
+          <div class="stats-grid report-stats">
+            <article class="stat-card sales-card"><div class="stat-top"><span class="stat-label">NET SALES</span><span class="stat-icon rupee-icon">₹</span></div><div class="stat-value" id="report-sales">₹0.00</div><div class="stat-foot"><span id="report-sales-count">0 bills</span></div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">NET CASH FLOW</span><span class="stat-icon">↓</span></div><div class="stat-value" id="report-collected">₹0.00</div><div class="stat-foot"><span>Collections less credited returns</span></div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">EST. GROSS PROFIT</span><span class="stat-icon">↗</span></div><div class="stat-value" id="report-profit">₹0.00</div><div class="stat-foot"><span id="report-cost-coverage">Add cost prices for accuracy</span></div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">NET TAX</span><span class="stat-icon">%</span></div><div class="stat-value" id="report-tax">₹0.00</div><div class="stat-foot"><span>Sales tax less credit notes</span></div></article>
+          </div>
+          <section class="panel report-trend-panel"><div class="panel-heading"><div><h2>Sales trend</h2><p id="report-trend-caption">Sales by hour today</p></div></div><div class="report-chart" id="report-chart" role="img" aria-label="Sales trend chart"></div></section>
+          <div class="reports-grid">
+            <section class="panel report-panel"><div class="panel-heading"><div><h2>Top-selling products</h2><p>Net units sold in the selected period</p></div></div><div class="report-list" id="report-top-products"></div></section>
+            <section class="panel report-panel"><div class="panel-heading"><div><h2>Payment methods</h2><p>Net collected in the selected period</p></div></div><div class="report-list" id="report-payment-methods"></div></section>
+            <section class="panel report-panel"><div class="panel-heading"><div><h2>Tax by rate</h2><p>Net tax amount for the selected period</p></div></div><div class="report-list" id="report-tax-rates"></div></section>
+            <section class="panel report-panel"><div class="panel-heading"><div><h2>Low sales · last 30 days</h2><p>Fewer than 5 net units sold</p></div></div><div class="report-list" id="report-low-sales"></div></section>
+            <section class="panel report-panel"><div class="panel-heading"><div><h2>Inactive · last 30 days</h2><p>No sales in the last 30 days</p></div></div><div class="report-list" id="report-inactive"></div></section>
+          </div>
+          <p class="report-disclaimer">Profit is an estimate based on saved product cost prices and excludes tax. Bills without a saved cost price are not included. Credit notes reduce sales, product units, tax, and collected cash.</p>
+          <footer class="page-footer"><span>All report data is calculated from bills saved on this device.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
         </section>
 
         <section class="view" id="view-history">
@@ -83,11 +105,11 @@
           <footer class="page-footer"><span>Bill Book keeps your shop running, even offline.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
         </section>
 
-        <nav class="mobile-nav" aria-label="Mobile navigation"><button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Home</button><button class="nav-link" data-view="products"><span class="nav-icon">▦</span>Products</button><button class="nav-link" data-view="history"><span class="nav-icon">◷</span>Bills</button><button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span>Settings</button></nav>
+        <nav class="mobile-nav" aria-label="Mobile navigation"><button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Home</button><button class="nav-link" data-view="products"><span class="nav-icon">▦</span>Products</button><button class="nav-link" data-view="history"><span class="nav-icon">◷</span>Bills</button><button class="nav-link" data-view="reports"><span class="nav-icon">▥</span>Reports</button><button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span>Settings</button></nav>
       </main>
     </div>
 
-    <dialog class="app-dialog" id="product-dialog"><form id="product-form" method="dialog" novalidate><div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span>PRODUCT CATALOGUE</div><h2 id="product-dialog-title">Add a product</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="Close">×</button></div><input type="hidden" name="id"><label class="field-label">PRODUCT NAME <span class="required">*</span><input name="name" required maxlength="100" placeholder="e.g. Basmati Rice 1 kg"></label><label class="field-label">PRICE (₹) <span class="required">*</span><input name="price" required type="number" min="0.01" max="9999999" step="0.01" inputmode="decimal" placeholder="0.00"></label><p class="form-error" id="product-error" role="alert"></p><div class="form-actions"><button type="button" class="button button-secondary" data-close-dialog>Cancel</button><button type="submit" class="button button-primary">Save product <span>↗</span></button></div></form></dialog>
+    <dialog class="app-dialog" id="product-dialog"><form id="product-form" method="dialog" novalidate><div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span>PRODUCT CATALOGUE</div><h2 id="product-dialog-title">Add a product</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="Close">×</button></div><input type="hidden" name="id"><label class="field-label">PRODUCT NAME <span class="required">*</span><input name="name" required maxlength="100" placeholder="e.g. Basmati Rice 1 kg"></label><label class="field-label">SELL PRICE (₹) <span class="required">*</span><input name="price" required type="number" min="0.01" max="9999999" step="0.01" inputmode="decimal" placeholder="0.00"></label><label class="field-label">COST PRICE (₹) <span class="optional">(for profit reports)</span><input name="costPrice" type="number" min="0" max="9999999" step="0.01" inputmode="decimal" placeholder="Optional"></label><p class="form-error" id="product-error" role="alert"></p><div class="form-actions"><button type="button" class="button button-secondary" data-close-dialog>Cancel</button><button type="submit" class="button button-primary">Save product <span>↗</span></button></div></form></dialog>
 
     <dialog class="app-dialog bill-dialog" id="bill-dialog"><form id="bill-form" novalidate><div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span>NEW TRANSACTION</div><h2 id="bill-dialog-title">Create a bill</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="Close">×</button></div><div class="bill-shop-note" id="bill-shop-note"></div>
       <div class="form-two-col"><label class="field-label">CUSTOMER NAME<input name="customerName" maxlength="80" placeholder="Walk-in customer"></label><label class="field-label">CUSTOMER MOBILE<input name="customerPhone" type="tel" inputmode="tel" maxlength="15" placeholder="+91 98765 43210"></label></div>

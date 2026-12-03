@@ -28,12 +28,13 @@
   function showView(name) {
     $$(".view").forEach((view) => view.classList.toggle("active", view.id === `view-${name}`));
     $$(".nav-link[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
-    $("#page-title").textContent = ({ dashboard: "Overview", products: "Products", history: "Bill history", settings: "Shop settings" })[name] || "Overview";
+    $("#page-title").textContent = ({ dashboard: "Overview", products: "Products", history: "Bill history", reports: "Reports", settings: "Shop settings" })[name] || "Overview";
     if (name === "products") renderProducts();
     if (name === "history") renderBills();
+    if (name === "reports") renderReports();
     if (name === "dashboard") renderDashboard();
     if (window.location.hash !== `#${name}`) window.history.replaceState(null, "", `#${name}`);
-    document.title = `${({ dashboard: "Overview", products: "Products", history: "Bill history", settings: "Shop settings" })[name] || "Bill Book"} — Bill Book`;
+    document.title = `${({ dashboard: "Overview", products: "Products", history: "Bill history", reports: "Reports", settings: "Shop settings" })[name] || "Bill Book"} — Bill Book`;
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -61,6 +62,7 @@
     productForm.elements.id.value = product ? product.id : "";
     productForm.elements.name.value = product ? product.name : "";
     productForm.elements.price.value = product ? (product.pricePaise / 100).toFixed(2) : "";
+    productForm.elements.costPrice.value = product && Number.isSafeInteger(product.costPricePaise) ? (product.costPricePaise / 100).toFixed(2) : "";
     $("#product-dialog-title").textContent = product ? "Edit product" : "Add a product";
     productDialog.showModal();
   }
@@ -79,6 +81,9 @@
       const price = document.createElement("td");
       price.className = "amount-cell";
       price.textContent = money(product.pricePaise);
+      const cost = document.createElement("td");
+      cost.className = "muted-cell";
+      cost.textContent = Number.isSafeInteger(product.costPricePaise) ? money(product.costPricePaise) : "Not set";
       const created = document.createElement("td");
       created.className = "muted-cell";
       created.textContent = new Date(product.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -102,7 +107,7 @@
         } catch (error) { showError(error); }
       });
       actions.append(edit, remove);
-      row.append(name, price, created, actions);
+      row.append(name, price, cost, created, actions);
       return row;
     }));
     const empty = $("#products-empty");
@@ -220,12 +225,73 @@
     $("#bills-empty").classList.toggle("hidden", bills.length > 0);
   }
 
+  function renderReportList(selector, rows, emptyMessage, formatter) {
+    const container = $(selector);
+    if (!rows.length) {
+      const empty = document.createElement("p");
+      empty.className = "report-empty";
+      empty.textContent = emptyMessage;
+      container.replaceChildren(empty);
+      return;
+    }
+    container.replaceChildren(...rows.map((row) => {
+      const item = document.createElement("div");
+      item.className = "report-list-row";
+      const label = document.createElement("strong");
+      label.textContent = row.name || row.method;
+      const value = document.createElement("span");
+      value.textContent = formatter(row);
+      item.append(label, value);
+      return item;
+    }));
+  }
+
+  function renderReports() {
+    if (!window.BillBookReports) return;
+    const period = $("#report-period").value;
+    const report = BillBookReports.getReport(state.products, state.bills, period);
+    $("#report-sales").textContent = money(report.salesPaise);
+    $("#report-sales-count").textContent = `${report.saleCount} ${report.saleCount === 1 ? "bill" : "bills"} · ${period === "day" ? "today" : period === "week" ? "this week" : "this month"}`;
+    $("#report-collected").textContent = money(report.collectedPaise);
+    $("#report-profit").textContent = report.costCoverage ? money(report.profitPaise) : "—";
+    $("#report-cost-coverage").textContent = report.topProducts.length === 0
+      ? "No sales in this period"
+      : report.costCoverage === 1
+        ? "Cost prices recorded for all sales"
+        : `${Math.round(report.costCoverage * 100)}% of units have cost prices`;
+    $("#report-tax").textContent = money(report.taxPaise);
+    $("#report-trend-caption").textContent = period === "day" ? "Net sales by hour today" : period === "week" ? "Net sales by day this week" : "Net sales by day this month";
+
+    const chart = $("#report-chart");
+    const maxValue = Math.max(0, ...report.buckets.map((bucket) => Math.abs(bucket.valuePaise)));
+    chart.replaceChildren(...report.buckets.map((bucket) => {
+      const column = document.createElement("div");
+      column.className = "report-chart-column";
+      const bar = document.createElement("span");
+      bar.className = `report-chart-bar${bucket.valuePaise < 0 ? " is-negative" : ""}`;
+      bar.style.height = `${maxValue ? Math.max(3, Math.abs(bucket.valuePaise) / maxValue * 100) : 3}%`;
+      bar.title = `${bucket.label || "Hour"}: ${money(bucket.valuePaise)}`;
+      const label = document.createElement("small");
+      label.textContent = bucket.label;
+      column.append(bar, label);
+      return column;
+    }));
+    chart.setAttribute("aria-label", `${period} sales trend, peak ${money(maxValue)}`);
+
+    renderReportList("#report-top-products", report.topProducts, "No product sales in this period.", (row) => `${row.quantity} units · ${money(row.revenuePaise)}`);
+    renderReportList("#report-payment-methods", report.paymentMethods, "No payments recorded in this period.", (row) => money(row.amountPaise));
+    renderReportList("#report-tax-rates", report.taxRates, "No tax recorded in this period.", (row) => money(row.amountPaise));
+    renderReportList("#report-low-sales", report.lowSales, "No products with low sales.", (row) => `${row.units30} units`);
+    renderReportList("#report-inactive", report.inactive, "Every product sold in the last 30 days.", () => "0 units");
+  }
+
   async function refresh() {
     const results = await Promise.all([BillBookDB.getProducts(), BillBookDB.getBills(), BillBookDB.getSettings()]);
     [state.products, state.bills, state.settings] = results;
     renderDashboard();
     if ($("#view-products").classList.contains("active")) renderProducts();
     if ($("#view-history").classList.contains("active")) renderBills();
+    if ($("#view-reports").classList.contains("active")) renderReports();
   }
 
   function addBillLine() {
@@ -252,7 +318,13 @@
     return $$(".bill-line", $("#bill-lines")).flatMap((line) => {
       const product = state.products.find((item) => item.id === $("select", line).value);
       if (!product) return [];
-      return [{ id: product.id, name: product.name, quantity: $('input[type="number"]', line).value, unitPricePaise: product.pricePaise }];
+      return [{
+        id: product.id,
+        name: product.name,
+        quantity: $('input[type="number"]', line).value,
+        unitPricePaise: product.pricePaise,
+        costPricePaise: Number.isSafeInteger(product.costPricePaise) ? product.costPricePaise : null
+      }];
     });
   }
 
@@ -569,20 +641,23 @@
       $$("[data-go]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.go)));
       $("#product-search").addEventListener("input", renderProducts);
       $("#bill-search").addEventListener("input", renderBills);
+      $("#report-period").addEventListener("change", renderReports);
       $("#settings-form").addEventListener("submit", saveSettings);
       $("#product-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
         const name = form.elements.name.value.trim();
         const price = Number(form.elements.price.value);
+        const costPriceInput = form.elements.costPrice.value.trim();
+        const costPrice = costPriceInput === "" ? null : Number(costPriceInput);
         const error = $("#product-error");
-        if (!name || !Number.isFinite(price) || price <= 0) {
-          error.textContent = "Enter a product name and a price greater than ₹0.";
+        if (!name || !Number.isFinite(price) || price <= 0 || (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0))) {
+          error.textContent = "Enter a product name, a selling price greater than ₹0, and a valid cost price if provided.";
           return;
         }
         try {
           const existing = state.products.find((product) => product.id === form.elements.id.value);
-          await BillBookDB.saveProduct({ id: existing ? existing.id : (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`), name, pricePaise: BillBookBilling.toPaise(price), createdAt: existing ? existing.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString() });
+          await BillBookDB.saveProduct({ id: existing ? existing.id : (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`), name, pricePaise: BillBookBilling.toPaise(price), costPricePaise: costPrice === null ? null : BillBookBilling.toPaise(costPrice), createdAt: existing ? existing.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString() });
           productDialog.close();
           await refresh();
           renderProducts();
@@ -616,10 +691,10 @@
       window.addEventListener("offline", setNetworkStatus);
       window.addEventListener("popstate", () => {
         const name = window.location.hash.slice(1);
-        if (["dashboard", "products", "history", "settings"].includes(name)) showView(name);
+        if (["dashboard", "products", "history", "reports", "settings"].includes(name)) showView(name);
       });
       const initialView = window.location.hash.slice(1);
-      if (["dashboard", "products", "history", "settings"].includes(initialView)) showView(initialView);
+      if (["dashboard", "products", "history", "reports", "settings"].includes(initialView)) showView(initialView);
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
         navigator.serviceWorker.register("./service-worker.js").catch(showError);
       }

@@ -35,6 +35,9 @@ Deploy the folder to a static host with HTTPS, open the URL in Chrome on Android
 - Product CSV template, bulk import, and export. Imports validate all rows and identifiers before saving any products.
 - Multi-item bills with quantities, rupee discounts, percentage tax on the discounted subtotal, and unique daily bill numbers.
 - Bill history search and today/previous sales summaries.
+- Customer directory with bill-derived purchase history, per-customer outstanding balances, and saved mobile contacts.
+- Customer loyalty discounts applied automatically to the subtotal when selected on a bill; manual discounts remain available.
+- Pending-balance reminders can be prepared in WhatsApp or SMS for the shop owner to review and send.
 - Sales reports for day, week, and month, including collected cash, estimated gross profit, tax, payment methods, and top products.
 - Low-sales and inactive-product lists based on net units sold in the last 30 days.
 - Optional product cost prices for estimated profit reports, plus unit-level profit calculation.
@@ -46,8 +49,8 @@ Deploy the folder to a static host with HTTPS, open the URL in Chrome on Android
 
 Amounts are stored as integer paise; quantities use thousandths to accurately represent kg and litres. A bill saves product name, unit, selling price, and (when entered) cost price snapshots so later catalogue edits cannot alter old invoices or profit reports. Estimated gross profit excludes tax and only includes bill lines with a saved cost price; older bills without cost snapshots are omitted from profit and shown as incomplete cost coverage. Stock is opt-in: products without an opening quantity remain untracked and continue to bill as before. Sales and stock movements are written together, and returns increase stock only for tracked products. Credit notes reduce sales, product units, tax, and collected cash. The default tax calculation is `round((subtotal - discount) × tax rate)` in paise. This is a general bill calculator, not a GST compliance or tax-filing tool; configure tax according to your shop's requirements.
 
-Data is local to the browser profile and device. Clearing browser/site data can remove it. Product CSV export does not back up bills or shop settings; full-device backup and multi-device synchronization are not included.
+Customer records, bills, and products are stored locally in the browser profile and device. Clearing browser/site data can remove them. Reminders use a user-initiated WhatsApp or SMS link; the app does not send messages automatically. Product CSV export does not back up bills, customers, or shop settings; full-device backup and multi-device synchronization are not included.
 
 ## Tests
 
-`npm test` checks paise precision, fractional units, product CSV validation and round-trips, billing/payment calculations, UPI URI contents, and report totals across returns and date ranges.
+`npm test` checks paise precision, fractional units, product CSV validation and round-trips, customer history and reminders, billing/payment calculations, UPI URI contents, and report totals across returns and date ranges.

@@ -1,4 +1,4 @@
-const CACHE_NAME = "bill-book-shell-v22";
+const CACHE_NAME = "bill-book-shell-v23";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -7,6 +7,7 @@ const APP_SHELL = [
   "./scripts/db.js",
   "./scripts/billing.js",
   "./scripts/inventory.js",
+  "./scripts/customers.js",
   "./scripts/reports.js",
   "./scripts/qr.js",
   "./scripts/invoice.js",

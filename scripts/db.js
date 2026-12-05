@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const DB_NAME = "bill-book";
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   let connection;
 
   function open() {
@@ -21,6 +21,10 @@
           bills.createIndex("createdAt", "createdAt", { unique: false });
         }
         if (!db.objectStoreNames.contains("counters")) db.createObjectStore("counters", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("customers")) {
+          const customers = db.createObjectStore("customers", { keyPath: "id" });
+          customers.createIndex("name", "name", { unique: false });
+        }
         if (!db.objectStoreNames.contains("inventoryMovements")) {
           const movements = db.createObjectStore("inventoryMovements", { keyPath: "id" });
           movements.createIndex("productId", "productId", { unique: false });
@@ -116,6 +120,8 @@
   const api = {
     async getSettings() { return (await requestResult((await open()).transaction("settings").objectStore("settings").get("shop"))) || { id: "shop", name: "", address: "", phone: "", upiId: "" }; },
     saveSettings(settings) { return run("settings", "readwrite", (store) => store.put({ id: "shop", ...settings })); },
+    async getCustomers() { return (await requestResult((await open()).transaction("customers").objectStore("customers").getAll())).sort((a, b) => a.name.localeCompare(b.name)); },
+    saveCustomer(customer) { return run("customers", "readwrite", (store) => store.put(customer)); },
     async getProducts() { return (await requestResult((await open()).transaction("products").objectStore("products").getAll())).sort((a, b) => a.name.localeCompare(b.name)); },
     async saveProduct(product) {
       const db = await open();
@@ -205,17 +211,32 @@
     async getBills() { return (await requestResult((await open()).transaction("bills").objectStore("bills").getAll())).sort((a, b) => b.createdAt.localeCompare(a.createdAt)); },
     async saveBill(bill) {
       const db = await open();
-      return transactionPromise(db, ["bills", "products", "inventoryMovements"], (transaction, setResult, fail) => {
+      return transactionPromise(db, ["bills", "products", "inventoryMovements", "customers"], (transaction, setResult, fail) => {
         const bills = transaction.objectStore("bills");
         const products = transaction.objectStore("products");
         const movements = transaction.objectStore("inventoryMovements");
+        const customers = transaction.objectStore("customers");
         const requested = new Map();
         (bill.items || []).forEach((item) => {
           if (item.id && item.quantityMilli > 0) requested.set(item.id, (requested.get(item.id) || 0) + item.quantityMilli);
         });
         const productReads = [...requested.keys()].map((id) => requestResult(products.get(id)));
-        Promise.all(productReads).then((records) => {
+        const customerRead = bill.customerId ? requestResult(customers.get(bill.customerId)) : Promise.resolve(null);
+        Promise.all([...productReads, customerRead]).then((records) => {
           try {
+            const customer = records.pop();
+            if (bill.customerId && bill.customerName && bill.customerPhone) {
+              customers.put({
+                id: bill.customerId,
+                name: bill.customerName,
+                phone: bill.customerPhone,
+                loyaltyDiscountPercent: customer
+                  ? customer.loyaltyDiscountPercent
+                  : Number(bill.loyaltyDiscountPercent) || 0,
+                createdAt: customer ? customer.createdAt : bill.createdAt,
+                updatedAt: new Date().toISOString()
+              });
+            }
             const isCredit = bill.billType === "credit" || bill.paymentStatus === "credit";
             const effects = [];
             records.forEach((product) => {

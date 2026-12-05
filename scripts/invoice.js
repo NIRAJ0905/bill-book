@@ -78,7 +78,11 @@
     paid.textContent = `Amount paid: ${money(bill.amountPaidPaise || 0)}`;
     const balance = document.createElement("span");
     balance.textContent = `Balance due: ${money(bill.balancePaise || 0)}`;
-    element.replaceChildren(title, details, number, summary, customer, payment, paid, balance, total);
+    const loyalty = document.createElement("span");
+    loyalty.textContent = bill.loyaltyDiscountPaise > 0
+      ? `Loyalty discount: ${bill.loyaltyDiscountPercent}% · ${money(bill.loyaltyDiscountPaise)}`
+      : "";
+    element.replaceChildren(title, details, number, summary, customer, payment, paid, ...(loyalty.textContent ? [loyalty] : []), balance, total);
   }
 
   window.BillBookInvoice = { createSvg, createBlob, renderPreview, money };

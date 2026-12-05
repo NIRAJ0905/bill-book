@@ -4,15 +4,18 @@
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const money = BillBookInvoice.money;
   const dateKey = (date = new Date()) => `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`;
-  const state = { products: [], bills: [], settings: null, activeBill: null, activeQr: null, activeStockProduct: null, toastTimer: null };
+  const state = { products: [], bills: [], customers: [], settings: null, activeBill: null, activeQr: null, activeStockProduct: null, activeCustomer: null, billLoyaltyOverride: null, toastTimer: null };
   const productDialog = $("#product-dialog");
   const billDialog = $("#bill-dialog");
   const invoiceDialog = $("#invoice-dialog");
   const paymentDialog = $("#payment-dialog");
   const stockDialog = $("#stock-dialog");
+  const customerDialog = $("#customer-dialog");
+  const customerDetailDialog = $("#customer-detail-dialog");
   const productForm = $("#product-form");
   const billForm = $("#bill-form");
   const stockForm = $("#stock-form");
+  const customerForm = $("#customer-form");
 
   function showError(error) {
     console.error(error);
@@ -30,13 +33,14 @@
   function showView(name) {
     $$(".view").forEach((view) => view.classList.toggle("active", view.id === `view-${name}`));
     $$(".nav-link[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
-    $("#page-title").textContent = ({ dashboard: "Overview", products: "Products", history: "Bill history", reports: "Reports", settings: "Shop settings" })[name] || "Overview";
+    $("#page-title").textContent = ({ dashboard: "Overview", products: "Products", customers: "Customers", history: "Bill history", reports: "Reports", settings: "Shop settings" })[name] || "Overview";
     if (name === "products") renderProducts();
+    if (name === "customers") renderCustomers();
     if (name === "history") renderBills();
     if (name === "reports") renderReports();
     if (name === "dashboard") renderDashboard();
     if (window.location.hash !== `#${name}`) window.history.replaceState(null, "", `#${name}`);
-    document.title = `${({ dashboard: "Overview", products: "Products", history: "Bill history", reports: "Reports", settings: "Shop settings" })[name] || "Bill Book"} — Bill Book`;
+    document.title = `${({ dashboard: "Overview", products: "Products", customers: "Customers", history: "Bill history", reports: "Reports", settings: "Shop settings" })[name] || "Bill Book"} — Bill Book`;
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -98,11 +102,6 @@
     const products = state.products.filter((product) => {
       const searchText = [product.name, product.sku, product.barcode, product.category].filter(Boolean).join(" ").toLocaleLowerCase();
       return searchText.includes(query) && (!$("#category-filter").value || product.category === $("#category-filter").value);
-    });
-    productForm.elements.unit.addEventListener("change", () => {
-      const step = ["kg", "litre"].includes(productForm.elements.unit.value) ? "0.001" : "1";
-      productForm.elements.openingStock.step = step;
-      productForm.elements.lowStock.step = step;
     });
     $("#products-count-pill").textContent = String(products.length);
     $("#product-count").textContent = String(state.products.length);
@@ -320,6 +319,234 @@
     $("#bills-empty").classList.toggle("hidden", bills.length > 0);
   }
 
+  function customerBills(customer) {
+    const phone = BillBookCustomers.normalizePhone(customer.phone);
+    return state.bills.filter((bill) => {
+      if (bill.customerId === customer.id) return true;
+      if (phone) return BillBookCustomers.normalizePhone(bill.customerPhone) === phone;
+      return !BillBookCustomers.normalizePhone(bill.customerPhone) &&
+        String(bill.customerName || "").trim().toLocaleLowerCase() === customer.name.trim().toLocaleLowerCase();
+    });
+  }
+
+  function customerPendingBills(customer) {
+    return customerBills(customer).filter((bill) =>
+      Number(bill.balancePaise) > 0 && bill.billType !== "credit" && bill.paymentStatus !== "credit"
+    );
+  }
+
+  function openShareUrl(url) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  function renderCustomers() {
+    const directory = BillBookCustomers.summarizeCustomers(state.customers, state.bills);
+    const query = $("#customer-search").value.trim().toLocaleLowerCase();
+    const filtered = directory.filter((customer) => `${customer.name} ${customer.phone}`.toLocaleLowerCase().includes(query));
+    const pendingBills = directory.flatMap(customerPendingBills);
+    $("#customer-count").textContent = String(directory.length);
+    $("#customer-outstanding").textContent = money(pendingBills.reduce((sum, bill) => sum + bill.balancePaise, 0));
+    $("#customer-pending-count").textContent = String(pendingBills.length);
+    $("#customers-count-pill").textContent = String(filtered.length);
+    const table = $("#customers-table");
+    table.replaceChildren(...filtered.map((customer) => {
+      const row = document.createElement("tr");
+      const name = document.createElement("td");
+      name.className = "product-name-cell";
+      const customerName = document.createElement("strong");
+      customerName.textContent = customer.name;
+      const phone = document.createElement("small");
+      phone.textContent = customer.phone || "No mobile saved";
+      name.append(customerName, phone);
+      const purchases = document.createElement("td");
+      purchases.className = "muted-cell";
+      purchases.textContent = String(customer.bills.length);
+      const spent = document.createElement("td");
+      spent.className = "amount-cell";
+      spent.textContent = money(customer.purchaseTotalPaise);
+      const outstanding = document.createElement("td");
+      outstanding.className = "amount-cell";
+      const duePaise = customerPendingBills(customer).reduce((sum, bill) => sum + bill.balancePaise, 0);
+      outstanding.textContent = money(duePaise);
+      if (duePaise) outstanding.classList.add("customer-balance-due");
+      const loyalty = document.createElement("td");
+      loyalty.className = "muted-cell";
+      loyalty.textContent = `${Number(customer.loyaltyDiscountPercent) || 0}%`;
+      const actions = document.createElement("td");
+      actions.className = "row-actions customer-actions";
+      const view = document.createElement("button");
+      view.className = "row-action";
+      view.type = "button";
+      view.textContent = "History";
+      view.addEventListener("click", () => openCustomerDetails(customer));
+      const edit = document.createElement("button");
+      edit.className = "row-action";
+      edit.type = "button";
+      edit.textContent = "Edit";
+      edit.addEventListener("click", () => openCustomerEditor(customer));
+      actions.append(view, edit);
+      if (duePaise && customer.phone) {
+        const message = BillBookCustomers.buildReminder(customer, state.bills, state.settings.name || "Your shop");
+        const urls = BillBookCustomers.shareUrls(customer.phone, message);
+        const whatsapp = document.createElement("button");
+        whatsapp.className = "row-action";
+        whatsapp.type = "button";
+        whatsapp.textContent = "WhatsApp";
+        whatsapp.addEventListener("click", () => openShareUrl(urls.whatsapp));
+        const sms = document.createElement("button");
+        sms.className = "row-action";
+        sms.type = "button";
+        sms.textContent = "SMS";
+        sms.addEventListener("click", () => openShareUrl(urls.sms));
+        actions.append(whatsapp, sms);
+      }
+      row.append(name, purchases, spent, outstanding, loyalty, actions);
+      return row;
+    }));
+    const empty = $("#customers-empty");
+    empty.classList.toggle("hidden", filtered.length > 0);
+    if (!filtered.length && query) {
+      $("strong", empty).textContent = "No matching customers";
+      $("p", empty).textContent = "Try another name or mobile number.";
+      $("#empty-add-customer").classList.add("hidden");
+    } else {
+      $("strong", empty).textContent = "No customers yet";
+      $("p", empty).textContent = "Customer details saved on bills will appear here.";
+      $("#empty-add-customer").classList.remove("hidden");
+    }
+  }
+
+  function openCustomerEditor(customer) {
+    customerForm.reset();
+    $("#customer-error").textContent = "";
+    customerForm.elements.id.value = customer ? customer.id : "";
+    customerForm.elements.name.value = customer ? customer.name : "";
+    customerForm.elements.phone.value = customer ? customer.phone || "" : "";
+    customerForm.elements.loyaltyDiscountPercent.value = String(Number(customer && customer.loyaltyDiscountPercent) || 0);
+    $("#customer-dialog-title").textContent = customer ? "Edit customer" : "Add a customer";
+    customerDialog.showModal();
+  }
+
+  function openCustomerDetails(customer) {
+    state.activeCustomer = customer;
+    const bills = customerBills(customer).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const duePaise = customerPendingBills(customer).reduce((sum, bill) => sum + bill.balancePaise, 0);
+    $("#customer-detail-title").textContent = customer.name;
+    const summary = $("#customer-detail-summary");
+    const info = document.createElement("span");
+    info.textContent = customer.phone || "No mobile saved";
+    const spent = document.createElement("strong");
+    spent.textContent = `${money(customer.purchaseTotalPaise)} net purchases`;
+    const due = document.createElement("strong");
+    due.className = duePaise ? "customer-balance-due" : "";
+    due.textContent = `${money(duePaise)} outstanding`;
+    const loyalty = document.createElement("span");
+    loyalty.textContent = `${Number(customer.loyaltyDiscountPercent) || 0}% loyalty discount`;
+    summary.replaceChildren(info, spent, due, loyalty);
+
+    const actions = $("#customer-reminder-actions");
+    actions.replaceChildren();
+    if (duePaise && customer.phone) {
+      const message = BillBookCustomers.buildReminder(customer, state.bills, state.settings.name || "Your shop");
+      const urls = BillBookCustomers.shareUrls(customer.phone, message);
+      [["WhatsApp reminder", urls.whatsapp], ["SMS reminder", urls.sms]].forEach(([label, url]) => {
+        const button = document.createElement("button");
+        button.className = "button button-secondary";
+        button.type = "button";
+        button.textContent = label;
+        button.addEventListener("click", () => openShareUrl(url));
+        actions.append(button);
+      });
+    } else if (duePaise) {
+      const note = document.createElement("p");
+      note.className = "form-hint";
+      note.textContent = "Add a mobile number to share payment reminders.";
+      actions.append(note);
+    }
+    const createBill = document.createElement("button");
+    createBill.className = "button button-primary";
+    createBill.type = "button";
+    createBill.textContent = "Create bill for customer";
+    createBill.addEventListener("click", () => {
+      customerDetailDialog.close();
+      openBillForCustomer(customer);
+    });
+    actions.append(createBill);
+
+    const history = $("#customer-bills");
+    if (!bills.length) {
+      history.textContent = "No purchases recorded yet.";
+    } else {
+      history.replaceChildren(...bills.map((bill) => {
+        const row = document.createElement("div");
+        row.className = "customer-bill-row";
+        const details = document.createElement("span");
+        const number = document.createElement("strong");
+        number.textContent = bill.billNumber;
+        const date = document.createElement("small");
+        date.textContent = new Date(bill.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+        details.append(number, date);
+        const amount = document.createElement("span");
+        const total = document.createElement("strong");
+        total.textContent = money(bill.totalPaise);
+        const status = document.createElement("small");
+        status.textContent = bill.balancePaise > 0
+          ? `${bill.paymentStatus} · ${money(bill.balancePaise)} due`
+          : bill.paymentStatus || "paid";
+        amount.append(total, status);
+        const view = document.createElement("button");
+        view.className = "row-action";
+        view.type = "button";
+        view.textContent = "View bill";
+        view.addEventListener("click", () => {
+          customerDetailDialog.close();
+          openSavedBill(bill);
+        });
+        row.append(details, amount, view);
+        return row;
+      }));
+    }
+    customerDetailDialog.showModal();
+  }
+
+  function renderBillCustomerOptions(selectedId = "") {
+    const directory = BillBookCustomers.summarizeCustomers(state.customers, state.bills);
+    const select = $("#bill-customer-select");
+    select.replaceChildren(new Option("Walk-in / enter customer details", ""));
+    directory.forEach((customer) => {
+      const option = new Option(`${customer.name}${customer.phone ? ` · ${customer.phone}` : ""}${customer.loyaltyDiscountPercent ? ` · ${customer.loyaltyDiscountPercent}% loyalty` : ""}`, customer.id);
+      select.append(option);
+    });
+    select.value = directory.some((customer) => customer.id === selectedId) ? selectedId : "";
+  }
+
+  function getBillCustomer() {
+    const phone = BillBookCustomers.normalizePhone(billForm.elements.customerPhone.value);
+    if (!phone) return null;
+    return BillBookCustomers.summarizeCustomers(state.customers, state.bills)
+      .find((customer) => BillBookCustomers.normalizePhone(customer.phone) === phone) || null;
+  }
+
+  function billLoyaltyPercent() {
+    if (state.billLoyaltyOverride !== null) return state.billLoyaltyOverride;
+    const customer = getBillCustomer();
+    return Number(customer && customer.loyaltyDiscountPercent) || 0;
+  }
+
+  function openBillForCustomer(customer) {
+    openBill();
+    if (!billDialog.open) return;
+    renderBillCustomerOptions(customer.id);
+    $("#bill-customer-select").value = customer.id;
+    $("#bill-customer-select").dispatchEvent(new Event("change"));
+  }
+
   function renderReportList(selector, rows, emptyMessage, formatter) {
     const container = $(selector);
     if (!rows.length) {
@@ -381,10 +608,11 @@
   }
 
   async function refresh() {
-    const results = await Promise.all([BillBookDB.getProducts(), BillBookDB.getBills(), BillBookDB.getSettings()]);
-    [state.products, state.bills, state.settings] = results;
+    const results = await Promise.all([BillBookDB.getProducts(), BillBookDB.getBills(), BillBookDB.getSettings(), BillBookDB.getCustomers()]);
+    [state.products, state.bills, state.settings, state.customers] = results;
     renderDashboard();
     if ($("#view-products").classList.contains("active")) renderProducts();
+    if ($("#view-customers").classList.contains("active")) renderCustomers();
     if ($("#view-history").classList.contains("active")) renderBills();
     if ($("#view-reports").classList.contains("active")) renderReports();
   }
@@ -434,10 +662,20 @@
 
   function updateBillTotals() {
     let result;
+    let loyaltyDiscountPaise = 0;
+    const loyaltyPercent = billLoyaltyPercent();
     try {
-      result = BillBookBilling.calculate(currentBillLines(), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0);
+      const lines = currentBillLines();
+      let subtotalPaise = 0;
+      if (lines.length) subtotalPaise = BillBookBilling.calculate(lines, 0, 0).subtotalPaise;
+      loyaltyDiscountPaise = BillBookCustomers.loyaltyDiscountPaise(subtotalPaise, loyaltyPercent);
+      const manualDiscountPaise = BillBookBilling.toPaise(billForm.elements.discount.value || 0);
+      result = BillBookBilling.calculate(lines, (manualDiscountPaise + loyaltyDiscountPaise) / 100, billForm.elements.taxRate.value || 0);
     } catch (error) {
-      if (error.message.includes("at least one")) result = { subtotalPaise: 0, discountPaise: 0, taxPaise: 0, totalPaise: 0, items: [] };
+      if (error.message.includes("at least one")) {
+        result = { subtotalPaise: 0, discountPaise: 0, taxPaise: 0, totalPaise: 0, items: [] };
+        loyaltyDiscountPaise = 0;
+      }
       else {
         $("#bill-error").textContent = error.message;
         return;
@@ -450,6 +688,9 @@
     });
     $("#bill-subtotal").textContent = money(result.subtotalPaise);
     $("#bill-discount").textContent = `− ${money(result.discountPaise)}`;
+    $("#bill-loyalty-row").classList.toggle("hidden", loyaltyDiscountPaise <= 0);
+    $("#bill-loyalty-label").textContent = `Loyalty discount (${loyaltyPercent}%)`;
+    $("#bill-loyalty").textContent = `− ${money(loyaltyDiscountPaise)}`;
     $("#bill-tax").textContent = money(result.taxPaise);
     $("#bill-total").textContent = money(result.totalPaise);
     const status = billForm.elements.paymentStatus.value;
@@ -477,7 +718,17 @@
     } else if (status === "credit") {
       billForm.elements.amountPaid.value = "0";
     } else if (status === "partial") {
-      const total = BillBookBilling.calculate(currentBillLines(), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0).totalPaise;
+      const lines = currentBillLines();
+      const subtotalPaise = lines.length ? BillBookBilling.calculate(lines, 0, 0).subtotalPaise : 0;
+      const loyaltyDiscountPaise = BillBookCustomers.loyaltyDiscountPaise(subtotalPaise, billLoyaltyPercent());
+      const manualDiscountPaise = BillBookBilling.toPaise(billForm.elements.discount.value || 0);
+      const total = lines.length
+        ? BillBookBilling.calculate(
+          lines,
+          (manualDiscountPaise + loyaltyDiscountPaise) / 100,
+          billForm.elements.taxRate.value || 0
+        ).totalPaise
+        : 0;
       billForm.elements.amountPaid.value = total ? (total / 200).toFixed(2) : "0";
     }
     updateBillTotals();
@@ -503,15 +754,23 @@
       return;
     }
     billForm.reset();
+    state.billLoyaltyOverride = sourceBill && Object.prototype.hasOwnProperty.call(sourceBill, "loyaltyDiscountPercent")
+      ? Number(sourceBill.loyaltyDiscountPercent) || 0
+      : null;
     $("#bill-barcode-entry").value = "";
     $("#bill-lines").replaceChildren();
     $("#bill-error").textContent = "";
     $("#bill-dialog-title").textContent = sourceBill ? "Duplicate bill" : "Create a bill";
     $("#bill-shop-note").textContent = state.settings.name ? `Billing for ${state.settings.name}` : "Set up your shop name in Shop settings.";
+    const directory = BillBookCustomers.summarizeCustomers(state.customers, state.bills);
+    const sourceCustomer = sourceBill && BillBookCustomers.normalizePhone(sourceBill.customerPhone)
+      ? directory.find((customer) => BillBookCustomers.normalizePhone(customer.phone) === BillBookCustomers.normalizePhone(sourceBill.customerPhone))
+      : null;
+    renderBillCustomerOptions(sourceBill && sourceBill.customerId || sourceCustomer && sourceCustomer.id || "");
     if (sourceBill) {
       billForm.elements.customerName.value = sourceBill.customerName || "";
       billForm.elements.customerPhone.value = sourceBill.customerPhone || "";
-      billForm.elements.discount.value = (sourceBill.discountPaise / 100).toFixed(2);
+      billForm.elements.discount.value = ((Number.isSafeInteger(sourceBill.manualDiscountPaise) ? sourceBill.manualDiscountPaise : sourceBill.discountPaise) / 100).toFixed(2);
       billForm.elements.taxRate.value = String(sourceBill.taxRate || 0);
       billForm.elements.paymentMethod.value = sourceBill.paymentMethod || "Cash";
       billForm.elements.paymentStatus.value = billType === "credit" ? "credit" : "paid";
@@ -525,6 +784,7 @@
         $('input[type="number"]', line).value = String(item.quantity);
       });
     } else {
+      billForm.elements.customerId.value = "";
       billForm.elements.paymentStatus.value = "paid";
       billForm.elements.amountPaid.value = "0";
       addBillLine();
@@ -635,12 +895,19 @@
     event.preventDefault();
     $("#bill-error").textContent = "";
     try {
-      const result = BillBookBilling.calculate(currentBillLines(), billForm.elements.discount.value || 0, billForm.elements.taxRate.value || 0);
+      const lines = currentBillLines();
+      const subtotalPaise = BillBookBilling.calculate(lines, 0, 0).subtotalPaise;
+      const manualDiscountPaise = BillBookBilling.toPaise(billForm.elements.discount.value || 0);
+      const loyaltyDiscountPercent = billLoyaltyPercent();
+      const loyaltyDiscountPaise = BillBookCustomers.loyaltyDiscountPaise(subtotalPaise, loyaltyDiscountPercent);
+      const result = BillBookBilling.calculate(lines, (manualDiscountPaise + loyaltyDiscountPaise) / 100, billForm.elements.taxRate.value || 0);
       if (!result.totalPaise) throw new RangeError("Bill total must be greater than zero.");
       const billType = billForm.elements.billType.value === "credit" ? "credit" : "sale";
       const paymentStatus = billForm.elements.paymentStatus.value;
       const payment = BillBookBilling.calculatePayment(result.totalPaise, paymentStatus, billForm.elements.amountPaid.value || 0, billType);
       const billDate = new Date();
+      const customer = getBillCustomer();
+      const customerPhone = billForm.elements.customerPhone.value.trim();
       let bill = {
         id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         billNumber: await BillBookDB.nextBillNumber(dateKey(billDate)),
@@ -648,12 +915,16 @@
         items: result.items,
         subtotalPaise: result.subtotalPaise,
         discountPaise: result.discountPaise,
+        manualDiscountPaise,
+        loyaltyDiscountPercent,
+        loyaltyDiscountPaise,
         taxRate: result.taxRate,
         taxPaise: result.taxPaise,
         totalPaise: result.totalPaise,
         billType,
         customerName: billForm.elements.customerName.value.trim(),
-        customerPhone: billForm.elements.customerPhone.value.trim(),
+        customerPhone,
+        customerId: customer ? customer.id : BillBookCustomers.customerId(customerPhone),
         paymentMethod: billForm.elements.paymentMethod.value,
         paymentStatus: payment.paymentStatus,
         amountPaidPaise: payment.amountPaidPaise,
@@ -751,11 +1022,14 @@
       $("#quick-add-product").addEventListener("click", () => openProduct());
       $("#add-product-button").addEventListener("click", () => openProduct());
       $("#empty-add-product").addEventListener("click", () => openProduct());
+      $("#add-customer-button").addEventListener("click", () => openCustomerEditor());
+      $("#empty-add-customer").addEventListener("click", () => openCustomerEditor());
       $("#history-new-bill").addEventListener("click", openBill);
       $("#empty-create-bill").addEventListener("click", openBill);
       $$("[data-go]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.go)));
       $("#product-search").addEventListener("input", renderProducts);
       $("#category-filter").addEventListener("change", renderProducts);
+      $("#customer-search").addEventListener("input", renderCustomers);
       $("#bill-search").addEventListener("input", renderBills);
       $("#report-period").addEventListener("change", renderReports);
       $("#settings-form").addEventListener("submit", saveSettings);
@@ -801,6 +1075,40 @@
           renderProducts();
           showToast(existing ? "Product updated." : "Product added.");
         } catch (saveError) { error.textContent = saveError.message || "Could not save this product."; }
+      });
+      productForm.elements.unit.addEventListener("change", () => {
+        const step = ["kg", "litre"].includes(productForm.elements.unit.value) ? "0.001" : "1";
+        productForm.elements.openingStock.step = step;
+        productForm.elements.lowStock.step = step;
+      });
+      customerForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const error = $("#customer-error");
+        error.textContent = "";
+        try {
+          const existingId = customerForm.elements.id.value;
+          const customer = BillBookCustomers.validateCustomer(
+            customerForm.elements.name.value,
+            customerForm.elements.phone.value,
+            customerForm.elements.loyaltyDiscountPercent.value || 0
+          );
+          if (state.customers.some((item) =>
+            item.id !== existingId && BillBookCustomers.normalizePhone(item.phone) === BillBookCustomers.normalizePhone(customer.phone)
+          )) {
+            throw new RangeError("A customer with this mobile number already exists.");
+          }
+          const existing = state.customers.find((item) => item.id === existingId);
+          customer.id = existing ? existing.id : customer.id;
+          customer.createdAt = existing ? existing.createdAt : new Date().toISOString();
+          customer.updatedAt = new Date().toISOString();
+          await BillBookDB.saveCustomer(customer);
+          customerDialog.close();
+          await refresh();
+          renderCustomers();
+          showToast(existing ? "Customer updated." : "Customer added.");
+        } catch (error) {
+          $("#customer-error").textContent = error.message || "Could not save this customer.";
+        }
       });
       $("#bill-form").addEventListener("submit", saveBill);
       stockForm.addEventListener("submit", async (event) => {
@@ -864,8 +1172,23 @@
         $("select", line).dispatchEvent(new Event("change"));
         event.currentTarget.value = "";
       });
-      $("#add-bill-line").addEventListener("click", addBillLine);
+      $("#bill-customer-select").addEventListener("change", (event) => {
+        state.billLoyaltyOverride = null;
+        const customer = BillBookCustomers.summarizeCustomers(state.customers, state.bills)
+          .find((item) => item.id === event.currentTarget.value);
+        billForm.elements.customerName.value = customer ? customer.name : "";
+        billForm.elements.customerPhone.value = customer ? customer.phone || "" : "";
+        updateBillTotals();
+      });
+      billForm.elements.customerPhone.addEventListener("input", () => {
+        state.billLoyaltyOverride = null;
+        const customer = getBillCustomer();
+        $("#bill-customer-select").value = customer ? customer.id : "";
+        updateBillTotals();
+      });
+      billForm.elements.customerName.addEventListener("input", updateBillTotals);
       billForm.elements.discount.addEventListener("input", updateBillTotals);
+      $("#add-bill-line").addEventListener("click", addBillLine);
       billForm.elements.taxRate.addEventListener("input", updateBillTotals);
       billForm.elements.amountPaid.addEventListener("input", updateBillTotals);
       $("#download-invoice").addEventListener("click", downloadInvoice);
@@ -885,15 +1208,15 @@
         openBill(state.activeBill, "credit");
       });
       $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
-      [productDialog, billDialog, invoiceDialog, paymentDialog, stockDialog].forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
+      [productDialog, billDialog, invoiceDialog, paymentDialog, stockDialog, customerDialog, customerDetailDialog].forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
       window.addEventListener("online", setNetworkStatus);
       window.addEventListener("offline", setNetworkStatus);
       window.addEventListener("popstate", () => {
         const name = window.location.hash.slice(1);
-        if (["dashboard", "products", "history", "reports", "settings"].includes(name)) showView(name);
+        if (["dashboard", "products", "customers", "history", "reports", "settings"].includes(name)) showView(name);
       });
       const initialView = window.location.hash.slice(1);
-      if (["dashboard", "products", "history", "reports", "settings"].includes(initialView)) showView(initialView);
+      if (["dashboard", "products", "customers", "history", "reports", "settings"].includes(initialView)) showView(initialView);
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
         navigator.serviceWorker.register("./service-worker.js").catch(showError);
       }

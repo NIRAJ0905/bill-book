@@ -20,7 +20,14 @@
   function summarizeCustomers(customers, bills) {
     const entries = new Map();
     const entriesById = new Map();
+    const deletedIds = new Set();
+    const deletedKeys = new Set();
     customers.forEach((customer) => {
+      if (customer.deleted) {
+        deletedIds.add(customer.id);
+        deletedKeys.add(customerKey(customer.name, customer.phone));
+        return;
+      }
       const key = customerKey(customer.name, customer.phone);
       const entry = { ...customer, bills: [], purchaseTotalPaise: 0, outstandingPaise: 0, lastPurchaseAt: "" };
       entries.set(key, entry);
@@ -31,6 +38,7 @@
       const phone = String(bill.customerPhone || "").trim();
       if (!name && !phone) return;
       const key = customerKey(name, phone);
+      if ((bill.customerId && deletedIds.has(bill.customerId)) || deletedKeys.has(key)) return;
       let customer = bill.customerId ? entriesById.get(bill.customerId) : null;
       if (!customer) customer = entries.get(key);
       if (!customer) {

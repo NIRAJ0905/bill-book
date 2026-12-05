@@ -122,6 +122,13 @@
     saveSettings(settings) { return run("settings", "readwrite", (store) => store.put({ id: "shop", ...settings })); },
     async getCustomers() { return (await requestResult((await open()).transaction("customers").objectStore("customers").getAll())).sort((a, b) => a.name.localeCompare(b.name)); },
     saveCustomer(customer) { return run("customers", "readwrite", (store) => store.put(customer)); },
+    deleteCustomer(customer) {
+      return run("customers", "readwrite", (store) => store.put({
+        ...customer,
+        deleted: true,
+        deletedAt: new Date().toISOString()
+      }));
+    },
     async getProducts() { return (await requestResult((await open()).transaction("products").objectStore("products").getAll())).sort((a, b) => a.name.localeCompare(b.name)); },
     async saveProduct(product) {
       const db = await open();
@@ -230,10 +237,10 @@
                 id: bill.customerId,
                 name: bill.customerName,
                 phone: bill.customerPhone,
-                loyaltyDiscountPercent: customer
+                loyaltyDiscountPercent: customer && !customer.deleted
                   ? customer.loyaltyDiscountPercent
                   : Number(bill.loyaltyDiscountPercent) || 0,
-                createdAt: customer ? customer.createdAt : bill.createdAt,
+                createdAt: customer && !customer.deleted ? customer.createdAt : bill.createdAt,
                 updatedAt: new Date().toISOString()
               });
             }

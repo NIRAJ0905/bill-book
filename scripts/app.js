@@ -430,6 +430,7 @@
     customerForm.elements.phone.value = customer ? customer.phone || "" : "";
     customerForm.elements.loyaltyDiscountPercent.value = String(Number(customer && customer.loyaltyDiscountPercent) || 0);
     $("#customer-dialog-title").textContent = customer ? "Edit customer" : "Add a customer";
+    $("#delete-customer-button").classList.toggle("hidden", !customer);
     customerDialog.showModal();
   }
 
@@ -1093,7 +1094,8 @@
             customerForm.elements.loyaltyDiscountPercent.value || 0
           );
           if (state.customers.some((item) =>
-            item.id !== existingId && BillBookCustomers.normalizePhone(item.phone) === BillBookCustomers.normalizePhone(customer.phone)
+            !item.deleted && item.id !== existingId &&
+            BillBookCustomers.normalizePhone(item.phone) === BillBookCustomers.normalizePhone(customer.phone)
           )) {
             throw new RangeError("A customer with this mobile number already exists.");
           }
@@ -1108,6 +1110,23 @@
           showToast(existing ? "Customer updated." : "Customer added.");
         } catch (error) {
           $("#customer-error").textContent = error.message || "Could not save this customer.";
+        }
+      });
+      $("#delete-customer-button").addEventListener("click", async () => {
+        const customer = state.customers.find((item) => item.id === customerForm.elements.id.value);
+        if (!customer) {
+          customerDialog.close();
+          return;
+        }
+        if (!window.confirm(`Delete ${customer.name} from your customer directory? Existing bills and payment history will be kept.`)) return;
+        try {
+          await BillBookDB.deleteCustomer(customer);
+          customerDialog.close();
+          await refresh();
+          renderCustomers();
+          showToast("Customer deleted. Existing bills and payment history were kept.");
+        } catch (error) {
+          $("#customer-error").textContent = error.message || "Could not delete this customer.";
         }
       });
       $("#bill-form").addEventListener("submit", saveBill);

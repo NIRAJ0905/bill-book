@@ -40,6 +40,14 @@ test("summarizes purchase history and open balances across credit returns", () =
   assert.equal(buildReminder({ ...customer, id: "phone:9999999999", phone: "9999999999" }, bills), "");
 });
 
+test("keeps historical bills out of the directory after a customer profile is deleted", () => {
+  const customer = { id: "phone:9876543210", name: "Asha", phone: "9876543210" };
+  const bill = { customerId: customer.id, customerName: customer.name, customerPhone: customer.phone, totalPaise: 10000 };
+  const directory = summarizeCustomers([{ ...customer, deleted: true }], [bill]);
+  assert.deepEqual(directory, []);
+  assert.equal(bill.totalPaise, 10000);
+});
+
 test("builds WhatsApp and SMS share links without sending messages", () => {
   const urls = shareUrls("+91 98765 43210", "Hello Asha & thank you");
   assert.match(urls.whatsapp, /^https:\/\/wa\.me\/919876543210\?text=/);

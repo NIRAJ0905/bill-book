@@ -460,6 +460,7 @@ td { font-size: 13px; }
 
 .customer-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .customer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+.customer-delete-button { margin-right: auto; color: #bc5b4a; }
 .customer-balance-due { color: #b94e42 !important; }
 .customer-detail-dialog { width: min(620px, calc(100% - 28px)); }
 .customer-detail-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 14px; border: 1px solid #edf0ed; border-radius: 8px; background: #fafbf9; color: #68746c; font-size: 11px; }

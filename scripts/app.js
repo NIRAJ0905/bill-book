@@ -4,7 +4,9 @@
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const money = BillBookInvoice.money;
   const dateKey = (date = new Date()) => `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`;
+  const BACKUP_FREQUENCY_KEY = "bill-book-backup-frequency-";
   const state = { products: [], bills: [], customers: [], settings: null, activeBill: null, activeQr: null, activeStockProduct: null, activeCustomer: null, billLoyaltyOverride: null, toastTimer: null };
+  let unlockResolver = null;
   const productDialog = $("#product-dialog");
   const billDialog = $("#bill-dialog");
   const invoiceDialog = $("#invoice-dialog");
@@ -28,6 +30,158 @@
     toast.classList.add("visible");
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => toast.classList.remove("visible"), 3200);
+  }
+
+  async function showLockScreen() {
+    const appShell = $(".app-shell");
+    const lockScreen = $("#lock-screen");
+    if (!BillBookSecurity.isConfigured()) {
+      lockScreen.classList.add("hidden");
+      appShell.classList.remove("hidden");
+      $("#lock-app-button").classList.add("hidden");
+      return;
+    }
+    appShell.classList.add("hidden");
+    lockScreen.classList.remove("hidden");
+    $("#lock-title").textContent = "Bill Book is locked";
+    $("#unlock-button").textContent = "Unlock Bill Book";
+    $("#unlock-error").textContent = "";
+    $("#unlock-pin").value = "";
+    setTimeout(() => $("#unlock-pin").focus(), 0);
+    return new Promise((resolve) => { unlockResolver = resolve; });
+  }
+
+  function backupFrequencyKey() {
+    return `${BACKUP_FREQUENCY_KEY}${BillBookDB.getActiveProfile().id}`;
+  }
+
+  function renderShopProfiles() {
+    const profiles = BillBookDB.getProfiles();
+    const active = BillBookDB.getActiveProfile();
+    const select = $("#shop-profile-select");
+    select.replaceChildren(...profiles.map((profile) => new Option(profile.name, profile.id)));
+    select.value = active.id;
+  }
+
+  function renderSecuritySettings() {
+    const configured = BillBookSecurity.isConfigured();
+    $("#remove-pin-button").classList.toggle("hidden", !configured);
+    $("#lock-app-button").classList.toggle("hidden", !configured);
+  }
+
+  function renderSettings() {
+    const form = $("#settings-form");
+    form.elements.name.value = state.settings.name || "";
+    form.elements.address.value = state.settings.address || "";
+    form.elements.phone.value = state.settings.phone || "";
+    form.elements.upiId.value = state.settings.upiId || "";
+    $("#shop-avatar").textContent = (state.settings.name || "S").trim().charAt(0).toUpperCase();
+    renderShopProfiles();
+    renderSecuritySettings();
+    $("#backup-frequency").value = localStorage.getItem(backupFrequencyKey()) || "daily";
+  }
+
+  function snapshotId() {
+    return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  async function createLocalSnapshot(type) {
+    const profile = BillBookDB.getActiveProfile();
+    const snapshot = {
+      id: snapshotId(),
+      createdAt: new Date().toISOString(),
+      profileId: profile.id,
+      profileName: profile.name,
+      type,
+      data: await BillBookDB.exportData()
+    };
+    await BillBookDB.saveSnapshot(snapshot, 7);
+    await renderBackups();
+    return snapshot;
+  }
+
+  async function downloadBackup() {
+    const profile = BillBookDB.getActiveProfile();
+    const data = await BillBookDB.exportData();
+    const backup = BillBookBackup.createBackup(data, profile);
+    const contents = JSON.stringify(backup);
+    if (contents.length > BillBookBackup.MAX_BACKUP_SIZE) {
+      throw new RangeError("This backup is larger than the 50 MB import limit.");
+    }
+    const blob = new Blob([contents], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const safeName = profile.name.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "shop";
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `bill-book-${safeName}-${dateKey()}.json`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Backup exported. Keep the file somewhere safe.");
+  }
+
+  async function restoreBackup(backup, description) {
+    if (!window.confirm(`Restore ${description}? This replaces all bills, products, customers, and shop settings in the active profile. A safety snapshot will be saved first.`)) return;
+    await createLocalSnapshot("before-restore");
+    await BillBookDB.restoreData(backup.data);
+    await refresh();
+    renderSettings();
+    await renderBackups();
+    showToast("Backup restored to the active shop profile.");
+  }
+
+  async function restoreSnapshot(id) {
+    const snapshot = await BillBookDB.getSnapshot(id);
+    if (!snapshot) throw new Error("This on-device snapshot is no longer available.");
+    const backup = BillBookBackup.createBackup(snapshot.data, {
+      id: snapshot.profileId,
+      name: snapshot.profileName
+    });
+    await restoreBackup(backup, `the on-device snapshot from ${new Date(snapshot.createdAt).toLocaleString("en-IN")}`);
+  }
+
+  async function renderBackups() {
+    const container = $("#backup-list");
+    if (!container) return;
+    const snapshots = await BillBookDB.getSnapshots();
+    if (!snapshots.length) {
+      container.textContent = "No on-device snapshots yet.";
+      return;
+    }
+    container.replaceChildren(...snapshots.map((snapshot) => {
+      const row = document.createElement("div");
+      row.className = "backup-row";
+      const detail = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = new Date(snapshot.createdAt).toLocaleString("en-IN");
+      const kind = document.createElement("small");
+      kind.textContent = `${snapshot.type === "scheduled" ? "Automatic" : snapshot.type === "before-restore" ? "Before restore" : "Manual"} snapshot · ${snapshot.profileName}`;
+      detail.append(title, kind);
+      const restore = document.createElement("button");
+      restore.className = "row-action";
+      restore.type = "button";
+      restore.textContent = "Restore";
+      restore.addEventListener("click", async () => {
+        $("#backup-error").textContent = "";
+        try {
+          await restoreSnapshot(snapshot.id);
+        } catch (error) {
+          $("#backup-error").textContent = error.message || "Could not restore this snapshot.";
+        }
+      });
+      row.append(detail, restore);
+      return row;
+    }));
+  }
+
+  async function maybeCreateScheduledBackup() {
+    const frequency = localStorage.getItem(backupFrequencyKey()) || "daily";
+    if (frequency === "off") return;
+    const interval = frequency === "weekly" ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const snapshots = await BillBookDB.getSnapshots();
+    const lastScheduled = snapshots.find((snapshot) => snapshot.type === "scheduled");
+    if (!lastScheduled || Date.now() - Date.parse(lastScheduled.createdAt) >= interval) {
+      await createLocalSnapshot("scheduled");
+    }
   }
 
   function showView(name) {
@@ -942,15 +1096,6 @@
     }
   }
 
-  function renderSettings() {
-    const form = $("#settings-form");
-    form.elements.name.value = state.settings.name || "";
-    form.elements.address.value = state.settings.address || "";
-    form.elements.phone.value = state.settings.phone || "";
-    form.elements.upiId.value = state.settings.upiId || "";
-    $("#shop-avatar").textContent = (state.settings.name || "S").trim().charAt(0).toUpperCase();
-  }
-
   async function saveSettings(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -1010,14 +1155,44 @@
 
   async function initialize() {
     try {
+      $("#unlock-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = $("#unlock-button");
+        button.disabled = true;
+        $("#unlock-error").textContent = "";
+        try {
+          if (!await BillBookSecurity.verifyPin($("#unlock-pin").value)) {
+            $("#unlock-error").textContent = "That PIN is incorrect. Try again.";
+            $("#unlock-pin").select();
+            return;
+          }
+          const resolveUnlock = unlockResolver;
+          unlockResolver = null;
+          $("#lock-screen").classList.add("hidden");
+          $(".app-shell").classList.remove("hidden");
+          renderSecuritySettings();
+          if (resolveUnlock) resolveUnlock(true);
+        } catch (error) {
+          $("#unlock-error").textContent = error.message || "Could not verify the PIN.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+      await showLockScreen();
       await refresh();
       renderSettings();
+      try {
+        await renderBackups();
+      } catch (error) {
+        $("#backup-error").textContent = error.message || "Could not load on-device snapshots.";
+      }
       setGreeting();
       setNetworkStatus();
       $("#today-label").textContent = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
       $$(".nav-link[data-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
       $(".brand").addEventListener("click", (event) => { event.preventDefault(); showView("dashboard"); });
       $("#shop-avatar").addEventListener("click", () => showView("settings"));
+      $("#lock-app-button").addEventListener("click", async () => { await showLockScreen(); });
       $("#new-bill-top").addEventListener("click", openBill);
       $("#quick-new-bill").addEventListener("click", openBill);
       $("#quick-add-product").addEventListener("click", () => openProduct());
@@ -1034,6 +1209,111 @@
       $("#bill-search").addEventListener("input", renderBills);
       $("#report-period").addEventListener("change", renderReports);
       $("#settings-form").addEventListener("submit", saveSettings);
+      $("#shop-profile-select").addEventListener("change", async (event) => {
+        const select = event.currentTarget;
+        const nextId = select.value;
+        const current = BillBookDB.getActiveProfile();
+        if (nextId === current.id) return;
+        if (!window.confirm("Switch to this shop profile? Each profile has separate bills and products.")) {
+          select.value = current.id;
+          return;
+        }
+        try {
+          BillBookDB.selectProfile(nextId);
+          await refresh();
+          renderSettings();
+          await renderBackups();
+        } catch (error) {
+          select.value = current.id;
+          showError(error);
+        }
+      });
+      $("#create-profile-button").addEventListener("click", async () => {
+        try {
+          const profile = BillBookDB.createProfile($("#new-profile-name").value);
+          BillBookDB.selectProfile(profile.id);
+          await BillBookDB.saveSettings({ name: profile.name, address: "", phone: "", upiId: "" });
+          $("#new-profile-name").value = "";
+          await refresh();
+          renderSettings();
+          await renderBackups();
+          showToast(`Switched to ${profile.name}.`);
+          maybeCreateScheduledBackup().catch(showError);
+        } catch (error) {
+          showToast(error.message || "Could not create shop profile.");
+        }
+      });
+      $("#export-backup-button").addEventListener("click", async () => {
+        $("#backup-error").textContent = "";
+        try {
+          await downloadBackup();
+        } catch (error) {
+          $("#backup-error").textContent = error.message || "Could not export a backup.";
+        }
+      });
+      $("#create-backup-button").addEventListener("click", async () => {
+        $("#backup-error").textContent = "";
+        try {
+          await createLocalSnapshot("manual");
+          showToast("On-device snapshot saved.");
+        } catch (error) {
+          $("#backup-error").textContent = error.message || "Could not save an on-device snapshot.";
+        }
+      });
+      $("#import-backup-button").addEventListener("click", () => $("#backup-import-file").click());
+      $("#backup-import-file").addEventListener("change", async (event) => {
+        const input = event.currentTarget;
+        const file = input.files[0];
+        if (!file) return;
+        $("#backup-error").textContent = "";
+        try {
+          if (file.size > BillBookBackup.MAX_BACKUP_SIZE) {
+            throw new RangeError("Backup file is too large (maximum 50 MB).");
+          }
+          const backup = BillBookBackup.parseBackup(await file.text());
+          BillBookInventory.validateProductCodes(backup.data.products, []);
+          await restoreBackup(backup, `backup "${backup.profile && backup.profile.name || "Unnamed shop"}" from ${new Date(backup.exportedAt).toLocaleString("en-IN")}`);
+        } catch (error) {
+          $("#backup-error").textContent = error.message || "Could not import this backup.";
+        } finally {
+          input.value = "";
+        }
+      });
+      $("#backup-frequency").addEventListener("change", async (event) => {
+        try {
+          localStorage.setItem(backupFrequencyKey(), event.currentTarget.value);
+          if (event.currentTarget.value !== "off") {
+            await maybeCreateScheduledBackup();
+          }
+        } catch (error) {
+          $("#backup-error").textContent = error.message || "Could not update the snapshot schedule.";
+        }
+      });
+      $("#pin-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        $("#pin-error").textContent = "";
+        $("#pin-feedback").textContent = "";
+        const pin = form.elements.pin.value;
+        if (pin !== form.elements.confirmPin.value) {
+          $("#pin-error").textContent = "The PINs do not match.";
+          return;
+        }
+        try {
+          await BillBookSecurity.setPin(pin);
+          form.reset();
+          renderSecuritySettings();
+          $("#pin-feedback").textContent = "PIN lock enabled on this device.";
+        } catch (error) {
+          $("#pin-error").textContent = error.message || "Could not save the PIN.";
+        }
+      });
+      $("#remove-pin-button").addEventListener("click", () => {
+        if (!window.confirm("Remove the PIN lock for this browser?")) return;
+        BillBookSecurity.removePin();
+        renderSecuritySettings();
+        $("#pin-feedback").textContent = "PIN lock removed.";
+      });
       $("#product-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -1236,6 +1516,13 @@
       });
       const initialView = window.location.hash.slice(1);
       if (["dashboard", "products", "customers", "history", "reports", "settings"].includes(initialView)) showView(initialView);
+      maybeCreateScheduledBackup().catch(showError);
+      setInterval(() => {
+        if (document.visibilityState === "visible") maybeCreateScheduledBackup().catch(showError);
+      }, 60 * 60 * 1000);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") maybeCreateScheduledBackup().catch(showError);
+      });
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
         navigator.serviceWorker.register("./service-worker.js").catch(showError);
       }

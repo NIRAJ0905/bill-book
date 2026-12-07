@@ -458,6 +458,33 @@ td { font-size: 13px; }
   .stat-label { font-size: 9px; }
 }
 
+.security-panel { margin-top: 16px; }
+.security-panel .settings-form { gap: 14px; }
+.profile-create-row { align-items: end; }
+.profile-create-row .button { margin-bottom: 1px; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.backup-list { display: grid; gap: 8px; }
+.backup-row { display: flex; min-height: 47px; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 11px; border: 1px solid #edf0ed; border-radius: 7px; color: #68746c; font-size: 11px; }
+.backup-row strong, .backup-row small { display: block; }
+.backup-row small { margin-top: 3px; color: #929b94; font-size: 9px; }
+.backup-row .row-action { flex: 0 0 auto; }
+.lock-screen { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: var(--paper); }
+.lock-card { display: grid; width: min(390px, 100%); gap: 14px; padding: 30px; border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 18px 55px rgba(28,42,35,.09); }
+.lock-card > .brand-mark { width: 48px; height: 48px; }
+.lock-card h1 { margin: 0; font-size: 28px; }
+.lock-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.lock-card .form-error { color: #bc5b4a; }
+.lock-card .button { width: 100%; }
+.lock-now-button { min-height: 34px; padding: 0 12px; }
+
+@media (max-width: 760px) {
+  .topbar-right { gap: 8px; }
+  .lock-now-button { min-height: 31px; padding: 0 9px; font-size: 10px; }
+  .backup-actions .button { flex: 1 1 100%; }
+  .profile-create-row { grid-template-columns: 1fr; }
+  .profile-create-row .button { width: 100%; }
+}
+
 .customer-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .customer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
 .customer-delete-button { margin-right: auto; color: #bc5b4a; }

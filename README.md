@@ -39,6 +39,10 @@ Deploy the folder to a static host with HTTPS, open the URL in Chrome on Android
 - Customer profiles can be deleted from the directory without deleting their saved bills or payment history.
 - Customer loyalty discounts applied automatically to the subtotal when selected on a bill; manual discounts remain available.
 - Pending-balance reminders can be prepared in WhatsApp or SMS for the shop owner to review and send.
+- JSON database backup export and validated full-profile restore, including bills, products, customers, shop settings, and stock movements.
+- Optional daily or weekly on-device snapshots (created while the app is open; the latest seven per shop are retained).
+- Separate local shop profiles, each with its own products, customers, bills, stock, and settings.
+- Optional PIN screen lock using a salted PBKDF2 hash, plus a manual Lock action.
 - Sales reports for day, week, and month, including collected cash, estimated gross profit, tax, payment methods, and top products.
 - Low-sales and inactive-product lists based on net units sold in the last 30 days.
 - Optional product cost prices for estimated profit reports, plus unit-level profit calculation.
@@ -50,8 +54,12 @@ Deploy the folder to a static host with HTTPS, open the URL in Chrome on Android
 
 Amounts are stored as integer paise; quantities use thousandths to accurately represent kg and litres. A bill saves product name, unit, selling price, and (when entered) cost price snapshots so later catalogue edits cannot alter old invoices or profit reports. Estimated gross profit excludes tax and only includes bill lines with a saved cost price; older bills without cost snapshots are omitted from profit and shown as incomplete cost coverage. Stock is opt-in: products without an opening quantity remain untracked and continue to bill as before. Sales and stock movements are written together, and returns increase stock only for tracked products. Credit notes reduce sales, product units, tax, and collected cash. The default tax calculation is `round((subtotal - discount) × tax rate)` in paise. This is a general bill calculator, not a GST compliance or tax-filing tool; configure tax according to your shop's requirements.
 
-Customer records, bills, and products are stored locally in the browser profile and device. Clearing browser/site data can remove them. Deleting a customer removes their profile from the directory but leaves bills and payment history intact. Reminders use a user-initiated WhatsApp or SMS link; the app does not send messages automatically. Product CSV export does not back up bills, customers, or shop settings; full-device backup and multi-device synchronization are not included.
+All business data and automatic snapshots are stored locally in the browser profile and device. Automatic snapshots run only while the app is open and are lost if browser/site data is cleared or the device is lost; export backups regularly and store them somewhere safe. Importing a JSON backup replaces all business data in the currently selected shop, after first saving a local safety snapshot. Shop profiles are separate local databases and are not included in each other's backups.
+
+The optional PIN lock is a screen-access barrier for casual use, not encryption: the PIN hash is stored locally, and business records in IndexedDB are not encrypted. Anyone with access to the browser's developer tools or site data can bypass the screen lock. Use the device's operating-system lock and protect exported backup files. Biometric unlock, encrypted cloud sync, user accounts, and multi-device access are not configured; profiles and backups stay on this device unless you manually transfer a backup.
+
+Deleting a customer removes their profile from the directory but leaves bills and payment history intact. Reminders use a user-initiated WhatsApp or SMS link; the app does not send messages automatically. Product CSV export does not back up bills, customers, or shop settings.
 
 ## Tests
 
-`npm test` checks paise precision, fractional units, product CSV validation and round-trips, customer history and reminders, billing/payment calculations, UPI URI contents, and report totals across returns and date ranges.
+`npm test` checks paise precision, fractional units, product CSV validation and round-trips, backup validation, customer history and reminders, billing/payment calculations, UPI URI contents, and report totals across returns and date ranges.

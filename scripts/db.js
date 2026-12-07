@@ -1,13 +1,50 @@
 (() => {
   "use strict";
   const DB_NAME = "bill-book";
-  const DB_VERSION = 3;
+  const DB_VERSION = 4;
+  const PROFILE_LIST_KEY = "bill-book-shop-profiles";
+  const ACTIVE_PROFILE_KEY = "bill-book-active-profile";
+  const STORE_NAMES = ["settings", "products", "bills", "counters", "customers", "inventoryMovements"];
   let connection;
+
+  function getProfiles() {
+    const saved = localStorage.getItem(PROFILE_LIST_KEY);
+    if (!saved) {
+      const profiles = [{ id: "default", name: "My Shop" }];
+      localStorage.setItem(PROFILE_LIST_KEY, JSON.stringify(profiles));
+      return profiles;
+    }
+    let profiles;
+    try {
+      profiles = JSON.parse(saved);
+    } catch {
+      throw new Error("Saved shop profiles are invalid. Restore browser site data before continuing.");
+    }
+    if (!Array.isArray(profiles) || !profiles.some((profile) => profile && profile.id === "default") ||
+        profiles.some((profile) => !profile || typeof profile.id !== "string" ||
+          !/^[a-zA-Z0-9-]{1,80}$/.test(profile.id) || typeof profile.name !== "string" ||
+          !profile.name.trim() || profile.name.length > 80) ||
+        new Set(profiles.map((profile) => profile.id)).size !== profiles.length) {
+      throw new Error("Saved shop profiles are invalid. Restore browser site data before continuing.");
+    }
+    return profiles;
+  }
+
+  function getActiveProfile() {
+    const profiles = getProfiles();
+    const activeId = localStorage.getItem(ACTIVE_PROFILE_KEY) || "default";
+    return profiles.find((profile) => profile.id === activeId) || profiles.find((profile) => profile.id === "default");
+  }
+
+  function databaseName() {
+    const profile = getActiveProfile();
+    return profile.id === "default" ? DB_NAME : `${DB_NAME}-profile-${profile.id}`;
+  }
 
   function open() {
     if (connection) return Promise.resolve(connection);
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      const request = indexedDB.open(databaseName(), DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings", { keyPath: "id" });
@@ -30,6 +67,7 @@
           movements.createIndex("productId", "productId", { unique: false });
           movements.createIndex("createdAt", "createdAt", { unique: false });
         }
+        if (!db.objectStoreNames.contains("backups")) db.createObjectStore("backups", { keyPath: "id" });
       };
       request.onsuccess = () => {
         connection = request.result;
@@ -117,7 +155,126 @@
     });
   }
 
+  function validateRestoreData(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new TypeError("The backup data is invalid.");
+    }
+    STORE_NAMES.forEach((storeName) => {
+      const records = data[storeName];
+      if (!Array.isArray(records)) throw new TypeError(`The backup is missing valid ${storeName} data.`);
+      const ids = new Set();
+      records.forEach((record) => {
+        if (!record || typeof record !== "object" || Array.isArray(record) ||
+            typeof record.id !== "string" || !record.id || ids.has(record.id)) {
+          throw new TypeError(`The backup contains invalid or duplicate ${storeName} records.`);
+        }
+        ids.add(record.id);
+      });
+    });
+    if (data.settings.length > 1 || data.settings.some((record) => record.id !== "shop")) {
+      throw new TypeError("The backup contains invalid shop settings.");
+    }
+    const billNumbers = new Set();
+    data.bills.forEach((bill) => {
+      if (typeof bill.billNumber !== "string" || !bill.billNumber || billNumbers.has(bill.billNumber)) {
+        throw new TypeError("The backup contains an invalid or duplicate bill number.");
+      }
+      billNumbers.add(bill.billNumber);
+    });
+  }
+
   const api = {
+    getProfiles,
+    getActiveProfile,
+    createProfile(name) {
+      const normalized = String(name || "").trim();
+      if (!normalized || normalized.length > 80) throw new RangeError("Enter a shop name up to 80 characters.");
+      const profiles = getProfiles();
+      if (profiles.some((profile) => profile.name.toLocaleLowerCase() === normalized.toLocaleLowerCase())) {
+        throw new RangeError("A shop with this name already exists.");
+      }
+      const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const profile = { id, name: normalized };
+      profiles.push(profile);
+      localStorage.setItem(PROFILE_LIST_KEY, JSON.stringify(profiles));
+      return profile;
+    },
+    selectProfile(id) {
+      const profile = getProfiles().find((item) => item.id === id);
+      if (!profile) throw new RangeError("Select an available shop profile.");
+      if (profile.id !== getActiveProfile().id) {
+        if (connection) connection.close();
+        connection = null;
+        localStorage.setItem(ACTIVE_PROFILE_KEY, profile.id);
+      }
+      return profile;
+    },
+    async exportData() {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAMES, "readonly");
+        const data = {};
+        transaction.oncomplete = () => resolve(data);
+        transaction.onerror = () => reject(transaction.error || new Error("Could not read the local database for backup."));
+        transaction.onabort = () => reject(transaction.error || new Error("Database backup was cancelled."));
+        STORE_NAMES.forEach((storeName) => {
+          const request = transaction.objectStore(storeName).getAll();
+          request.onsuccess = () => { data[storeName] = request.result; };
+        });
+      });
+    },
+    async restoreData(data) {
+      validateRestoreData(data);
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAMES, "readwrite");
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("Could not restore the backup."));
+        transaction.onabort = () => reject(transaction.error || new Error("Backup restore was cancelled."));
+        try {
+          STORE_NAMES.forEach((storeName) => {
+            const store = transaction.objectStore(storeName);
+            store.clear();
+            data[storeName].forEach((record) => store.put(record));
+          });
+        } catch (error) {
+          transaction.abort();
+          reject(error);
+        }
+      });
+    },
+    async saveSnapshot(snapshot, keep = 7) {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction("backups", "readwrite");
+        const store = transaction.objectStore("backups");
+        let result;
+        transaction.oncomplete = () => resolve(result);
+        transaction.onerror = () => reject(transaction.error || new Error("Could not save an on-device backup."));
+        transaction.onabort = () => reject(transaction.error || new Error("On-device backup was cancelled."));
+        const request = store.getAll();
+        request.onsuccess = () => {
+          const records = request.result.filter((record) => record.id !== snapshot.id);
+          records.push(snapshot);
+          records.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          records.slice(0, Math.max(0, records.length - keep)).forEach((record) => store.delete(record.id));
+          store.put(snapshot);
+          result = snapshot;
+        };
+        request.onerror = () => transaction.abort();
+      });
+    },
+    async getSnapshots() {
+      const store = (await open()).transaction("backups").objectStore("backups");
+      const records = await requestResult(store.getAll());
+      return records
+        .map(({ id, createdAt, profileName, type }) => ({ id, createdAt, profileName, type }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+    async getSnapshot(id) {
+      const store = (await open()).transaction("backups").objectStore("backups");
+      return requestResult(store.get(id));
+    },
     async getSettings() { return (await requestResult((await open()).transaction("settings").objectStore("settings").get("shop"))) || { id: "shop", name: "", address: "", phone: "", upiId: "" }; },
     saveSettings(settings) { return run("settings", "readwrite", (store) => store.put({ id: "shop", ...settings })); },
     async getCustomers() { return (await requestResult((await open()).transaction("customers").objectStore("customers").getAll())).sort((a, b) => a.name.localeCompare(b.name)); },

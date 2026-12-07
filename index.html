@@ -12,7 +12,7 @@
     <title>Bill Book — Shop billing, made simple</title>
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles/app.css?v=23">
+    <link rel="stylesheet" href="./styles/app.css?v=24">
     <script defer src="./assets/vendor/qrcode.js"></script>
     <script defer src="./scripts/db.js"></script>
     <script defer src="./scripts/billing.js"></script>
@@ -21,10 +21,22 @@
     <script defer src="./scripts/reports.js"></script>
     <script defer src="./scripts/qr.js"></script>
     <script defer src="./scripts/invoice.js"></script>
+    <script defer src="./scripts/backup.js"></script>
+    <script defer src="./scripts/security.js"></script>
     <script defer src="./scripts/app.js"></script>
   </head>
   <body>
-    <div class="app-shell">
+    <section class="lock-screen hidden" id="lock-screen" aria-labelledby="lock-title">
+      <form class="lock-card" id="unlock-form">
+        <span class="brand-mark" aria-hidden="true">B</span>
+        <h1 id="lock-title">Bill Book is locked</h1>
+        <p>Enter your PIN to open this shop on this device.</p>
+        <label class="field-label">APP PIN<input id="unlock-pin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" maxlength="12" autocomplete="current-password" required></label>
+        <p class="form-error" id="unlock-error" role="alert"></p>
+        <button class="button button-primary" id="unlock-button" type="submit">Unlock Bill Book</button>
+      </form>
+    </section>
+    <div class="app-shell hidden">
       <aside class="sidebar" aria-label="Main navigation">
         <a class="brand" href="#dashboard" aria-label="Bill Book home">
           <span class="brand-mark" aria-hidden="true">B</span>
@@ -49,7 +61,7 @@
         <header class="topbar">
           <div class="mobile-brand"><span class="brand-mark">B</span><strong>billbook</strong></div>
           <div class="breadcrumb"><span>Workspace</span><span class="crumb-slash">/</span><strong id="page-title">Overview</strong></div>
-          <div class="topbar-right"><span class="today-label" id="today-label"></span><button class="avatar" id="shop-avatar" aria-label="Shop settings">S</button></div>
+          <div class="topbar-right"><span class="today-label" id="today-label"></span><button class="button button-secondary lock-now-button hidden" id="lock-app-button" type="button">Lock</button><button class="avatar" id="shop-avatar" aria-label="Shop settings">S</button></div>
         </header>
 
         <section class="view active" id="view-dashboard">
@@ -112,6 +124,9 @@
         <section class="view" id="view-settings">
           <div class="page-heading-row"><div><div class="eyebrow"><span class="eyebrow-line"></span>MAKE IT YOURS</div><h1>Shop settings<span class="title-period">.</span></h1><p class="page-subtitle">Your details appear on every bill you create.</p></div></div>
           <section class="panel settings-panel"><div class="settings-intro"><span class="settings-mark">B</span><div><h2>Shop profile</h2><p>A few details make every bill feel like yours.</p></div></div><form id="settings-form" class="settings-form"><label class="field-label">SHOP NAME <span class="required">*</span><input name="name" required maxlength="80" placeholder="e.g. Sharma General Store"></label><label class="field-label">SHOP ADDRESS<textarea name="address" rows="3" maxlength="240" placeholder="Shop number, street, city, PIN code"></textarea></label><div class="form-two-col"><label class="field-label">CONTACT NUMBER<input name="phone" type="tel" inputmode="tel" maxlength="15" placeholder="+91 98765 43210"></label><label class="field-label">UPI ID <span class="optional">(for payment QR)</span><input name="upiId" maxlength="100" placeholder="yourname@upi"></label></div><div class="settings-note"><span>ⓘ</span> Your shop details and bills are saved only on this device.</div><div class="form-actions"><button class="button button-primary" type="submit">Save shop details <span>↗</span></button><span class="save-feedback" id="settings-feedback" role="status"></span></div></form></section>
+          <section class="panel settings-panel security-panel"><div class="settings-intro"><span class="settings-mark">▣</span><div><h2>Local shop profiles</h2><p>Keep each shop’s bills, products, customers, and settings separate on this device.</p></div></div><div class="settings-form"><label class="field-label">ACTIVE SHOP PROFILE<select id="shop-profile-select"></select></label><div class="form-two-col profile-create-row"><label class="field-label">NEW SHOP NAME<input id="new-profile-name" maxlength="80" placeholder="e.g. Second shop"></label><button class="button button-secondary" id="create-profile-button" type="button">Create &amp; switch</button></div><p class="settings-note"><span>ⓘ</span> Profiles are local to this browser. Switching devices requires a backup file; cloud sync and accounts are not configured.</p></div></section>
+          <section class="panel settings-panel security-panel"><div class="settings-intro"><span class="settings-mark">↥</span><div><h2>Backup and restore</h2><p>Download a portable backup or restore a saved copy of bills and products.</p></div></div><div class="settings-form"><label class="field-label">AUTOMATIC ON-DEVICE SNAPSHOTS<select id="backup-frequency"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="off">Off</option></select></label><p class="form-hint">Snapshots are created when the app is open, stored on this device, and the latest 7 are kept. They are not a substitute for downloading a backup.</p><div class="backup-actions"><button class="button button-primary" id="export-backup-button" type="button">Export backup</button><button class="button button-secondary" id="create-backup-button" type="button">Save snapshot now</button><button class="button button-secondary" id="import-backup-button" type="button">Import / restore file</button><input id="backup-import-file" class="hidden" type="file" accept=".json,application/json"></div><div class="backup-list" id="backup-list" aria-live="polite"></div><p class="form-error" id="backup-error" role="alert"></p></div></section>
+          <section class="panel settings-panel security-panel"><div class="settings-intro"><span class="settings-mark">⌑</span><div><h2>PIN app lock</h2><p>Require a PIN when opening Bill Book on this device.</p></div></div><form id="pin-form" class="settings-form"><div class="form-two-col"><label class="field-label">NEW PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" minlength="4" maxlength="12" autocomplete="new-password" placeholder="4–12 digits"></label><label class="field-label">CONFIRM PIN<input name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" minlength="4" maxlength="12" autocomplete="new-password" placeholder="Repeat PIN"></label></div><p class="form-hint">The PIN is stored as a salted password hash. This lock only blocks the app screen; it does not encrypt IndexedDB data. Use your device’s lock and keep external backups secure.</p><p class="form-error" id="pin-error" role="alert"></p><div class="form-actions"><button class="button button-primary" type="submit">Save PIN</button><button class="button button-secondary hidden" id="remove-pin-button" type="button">Remove PIN lock</button><span class="save-feedback" id="pin-feedback" role="status"></span></div></form></section>
           <footer class="page-footer"><span>Bill Book keeps your shop running, even offline.</span><span>Developed by <b>Niraj Pingale</b></span></footer>
         </section>
 

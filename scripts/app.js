@@ -237,7 +237,7 @@
     productForm.elements.lowStock.step = quantityStep;
     productForm.elements.openingStock.value = product && product.trackStock ? String(BillBookInventory.quantityFromMilli(product.stockMilli)) : "";
     productForm.elements.openingStock.disabled = Boolean(product);
-    productForm.elements.openingStock.placeholder = product ? (product.trackStock ? "Manage in Adjust stock" : "Manage in Adjust stock") : "Optional";
+    productForm.elements.openingStock.placeholder = product ? "Manage in Adjust stock" : "Optional";
     productForm.elements.lowStock.value = product ? String(BillBookInventory.quantityFromMilli(product.lowStockMilli || 0)) : "0";
     $("#stock-form-hint").textContent = product
       ? "Use Adjust stock in the product list to set opening stock or record a stock change."
@@ -934,8 +934,9 @@
       sourceBill.items.forEach((item) => {
         const line = addBillLine();
         const select = $("select", line);
-        const matchingOption = [...select.options].find((option) => option.textContent.startsWith(item.name));
-        if (matchingOption) select.value = matchingOption.value;
+        const matchingProduct = state.products.find((product) => product.id === item.id) ||
+          state.products.find((product) => product.name === item.name);
+        if (matchingProduct) select.value = matchingProduct.id;
         $('input[type="number"]', line).value = String(item.quantity);
       });
     } else {

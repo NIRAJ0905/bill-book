@@ -69,12 +69,69 @@
     $("#lock-app-button").classList.toggle("hidden", !configured);
   }
 
+  function renderInvoiceImagePreview(name, dataUrl) {
+    const preview = $(`#invoice-${name}-preview`);
+    if (!preview) return;
+    preview.replaceChildren();
+    if (!dataUrl) {
+      preview.textContent = "No image selected";
+      return;
+    }
+    const image = document.createElement("img");
+    image.src = dataUrl;
+    image.alt = `${name} preview`;
+    preview.append(image);
+  }
+
+  async function readInvoiceImage(file) {
+    if (!file) return "";
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      throw new TypeError("Choose a PNG, JPG, or WebP image.");
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      throw new RangeError("Choose an invoice image smaller than 2 MB.");
+    }
+    const sourceUrl = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = sourceUrl;
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("Could not read this image."));
+      });
+      const maxSize = 500;
+      const scale = Math.min(1, maxSize / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png");
+    } finally {
+      URL.revokeObjectURL(sourceUrl);
+    }
+  }
+
   function renderSettings() {
     const form = $("#settings-form");
     form.elements.name.value = state.settings.name || "";
     form.elements.address.value = state.settings.address || "";
     form.elements.phone.value = state.settings.phone || "";
     form.elements.upiId.value = state.settings.upiId || "";
+    form.elements.gstin.value = state.settings.gstin || "";
+    form.elements.taxFormat.value = state.settings.taxFormat || "exclusive";
+    form.elements.invoiceTemplate.value = state.settings.invoiceTemplate || "classic";
+    form.elements.invoiceColor.value = /^#[0-9a-f]{6}$/i.test(state.settings.invoiceColor) ? state.settings.invoiceColor : "#e87827";
+    form.elements.invoicePrefix.value = state.settings.invoicePrefix || "BB";
+    form.elements.invoiceNumberFormat.value = state.settings.invoiceNumberFormat || "date";
+    form.elements.terms.value = state.settings.terms || "";
+    form.elements.signatureName.value = state.settings.signatureName || "";
+    form.elements.stampText.value = state.settings.stampText || "";
+    form.elements.logoDataUrl.value = state.settings.logoDataUrl || "";
+    form.elements.signatureDataUrl.value = state.settings.signatureDataUrl || "";
+    form.elements.stampDataUrl.value = state.settings.stampDataUrl || "";
+    renderInvoiceImagePreview("logo", state.settings.logoDataUrl);
+    renderInvoiceImagePreview("signature", state.settings.signatureDataUrl);
+    renderInvoiceImagePreview("stamp", state.settings.stampDataUrl);
     $("#shop-avatar").textContent = (state.settings.name || "S").trim().charAt(0).toUpperCase();
     renderShopProfiles();
     renderSecuritySettings();
@@ -1066,7 +1123,7 @@
       const customerPhone = billForm.elements.customerPhone.value.trim();
       let bill = {
         id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-        billNumber: await BillBookDB.nextBillNumber(dateKey(billDate)),
+        billNumber: await BillBookDB.nextBillNumber(dateKey(billDate), state.settings),
         createdAt: billDate.toISOString(),
         items: result.items,
         subtotalPaise: result.subtotalPaise,
@@ -1101,14 +1158,38 @@
     event.preventDefault();
     const form = event.currentTarget;
     const upiId = form.elements.upiId.value.trim();
+    const gstin = form.elements.gstin.value.trim().toUpperCase();
     if (upiId && !/^[\w.-]+@[\w.-]+$/.test(upiId)) {
       form.elements.upiId.setCustomValidity("Enter a valid UPI ID, for example shopname@upi.");
       form.elements.upiId.reportValidity();
       return;
     }
+    if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z][Z][0-9A-Z]$/.test(gstin)) {
+      form.elements.gstin.setCustomValidity("Enter a valid 15-character GSTIN.");
+      form.elements.gstin.reportValidity();
+      return;
+    }
     form.elements.upiId.setCustomValidity("");
+    form.elements.gstin.setCustomValidity("");
     try {
-      await BillBookDB.saveSettings({ name: form.elements.name.value.trim(), address: form.elements.address.value.trim(), phone: form.elements.phone.value.trim(), upiId });
+      await BillBookDB.saveSettings({
+        name: form.elements.name.value.trim(),
+        address: form.elements.address.value.trim(),
+        phone: form.elements.phone.value.trim(),
+        upiId,
+        gstin,
+        taxFormat: form.elements.taxFormat.value,
+        invoiceTemplate: form.elements.invoiceTemplate.value,
+        invoiceColor: form.elements.invoiceColor.value,
+        invoicePrefix: form.elements.invoicePrefix.value.trim().toUpperCase(),
+        invoiceNumberFormat: form.elements.invoiceNumberFormat.value,
+        terms: form.elements.terms.value.trim(),
+        signatureName: form.elements.signatureName.value.trim(),
+        stampText: form.elements.stampText.value.trim(),
+        logoDataUrl: form.elements.logoDataUrl.value,
+        signatureDataUrl: form.elements.signatureDataUrl.value,
+        stampDataUrl: form.elements.stampDataUrl.value
+      });
       await refresh();
       renderSettings();
       $("#settings-feedback").textContent = "Saved on this device.";
@@ -1149,6 +1230,43 @@
         await downloadInvoice();
         showToast("Image downloaded. You can now share it from your device.");
       }
+    } catch (error) {
+      if (error.name !== "AbortError") showError(error);
+    }
+  }
+
+  async function printInvoice() {
+    try {
+      const blob = await BillBookInvoice.createBlob(state.settings, state.activeBill, state.activeQr);
+      const url = URL.createObjectURL(blob);
+      const printWindow = window.open("", "_blank");
+      if (!printWindow) {
+        URL.revokeObjectURL(url);
+        throw new Error("Allow pop-ups to print or preview the invoice.");
+      }
+      printWindow.document.write(`<!doctype html><html><head><title>${escapeHtml(state.activeBill.billNumber)}</title><style>@page{margin:${state.settings.invoiceTemplate === "thermal" ? "2mm" : "12mm"}}html,body{margin:0;background:#fff}img{display:block;width:${state.settings.invoiceTemplate === "thermal" ? "80mm" : "210mm"};max-width:100%;margin:auto}.actions{padding:12px;text-align:center}@media print{.actions{display:none}}</style></head><body><div class="actions"><button onclick="print()">Print invoice</button></div><img src="${url}" alt="Invoice"></body></html>`);
+      printWindow.document.close();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) { showError(error); }
+  }
+
+  function escapeHtml(value) {
+    return String(value || "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  }
+
+  async function shareInvoiceOnWhatsApp() {
+    if (!state.activeBill) return;
+    const text = `${state.settings.name || "Your shop"} — Invoice ${state.activeBill.billNumber}\nTotal: ${money(state.activeBill.totalPaise)}\n${state.settings.phone ? `Contact: ${state.settings.phone}` : ""}`;
+    try {
+      const blob = await BillBookInvoice.createBlob(state.settings, state.activeBill, state.activeQr);
+      const file = new File([blob], `${state.activeBill.billNumber}.png`, { type: blob.type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: `Invoice ${state.activeBill.billNumber}`, text });
+        return;
+      }
+      const phone = BillBookCustomers.normalizePhone(state.activeBill.customerPhone).replace(/\D/g, "");
+      const whatsappNumber = phone.length >= 10 ? (phone.startsWith("91") ? phone : `91${phone}`) : "";
+      openShareUrl(`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(text)}`);
     } catch (error) {
       if (error.name !== "AbortError") showError(error);
     }
@@ -1210,6 +1328,25 @@
       $("#bill-search").addEventListener("input", renderBills);
       $("#report-period").addEventListener("change", renderReports);
       $("#settings-form").addEventListener("submit", saveSettings);
+      [
+        ["logoFile", "logoDataUrl", "logo"],
+        ["signatureFile", "signatureDataUrl", "signature"],
+        ["stampFile", "stampDataUrl", "stamp"]
+      ].forEach(([fileName, dataName, previewName]) => {
+        const fileInput = document.querySelector(`#settings-form [name="${fileName}"]`);
+        if (!fileInput) return;
+        fileInput.addEventListener("change", async (event) => {
+          try {
+            const dataUrl = await readInvoiceImage(event.currentTarget.files[0]);
+            const form = $("#settings-form");
+            form.elements[dataName].value = dataUrl;
+            renderInvoiceImagePreview(previewName, dataUrl);
+          } catch (error) {
+            showToast(error.message || "Could not add this invoice image.");
+            event.currentTarget.value = "";
+          }
+        });
+      });
       $("#shop-profile-select").addEventListener("change", async (event) => {
         const select = event.currentTarget;
         const nextId = select.value;
@@ -1233,7 +1370,12 @@
         try {
           const profile = BillBookDB.createProfile($("#new-profile-name").value);
           BillBookDB.selectProfile(profile.id);
-          await BillBookDB.saveSettings({ name: profile.name, address: "", phone: "", upiId: "" });
+          await BillBookDB.saveSettings({
+            name: profile.name, address: "", phone: "", upiId: "", gstin: "",
+            taxFormat: "exclusive", invoiceTemplate: "classic", invoiceColor: "#e87827",
+            invoicePrefix: "BB", invoiceNumberFormat: "date", terms: "",
+            signatureName: "", stampText: "", logoDataUrl: "", signatureDataUrl: "", stampDataUrl: ""
+          });
           $("#new-profile-name").value = "";
           await refresh();
           renderSettings();
@@ -1493,6 +1635,8 @@
       billForm.elements.amountPaid.addEventListener("input", updateBillTotals);
       $("#download-invoice").addEventListener("click", downloadInvoice);
       $("#share-invoice").addEventListener("click", shareInvoice);
+      $("#print-invoice").addEventListener("click", printInvoice);
+      $("#whatsapp-invoice").addEventListener("click", shareInvoiceOnWhatsApp);
       $("#update-payment").addEventListener("click", openPaymentUpdate);
       $("#payment-form").addEventListener("submit", savePaymentUpdate);
       billForm.elements.paymentStatus.addEventListener("change", updatePaymentStatus);

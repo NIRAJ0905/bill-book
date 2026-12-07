@@ -275,7 +275,17 @@
       const store = (await open()).transaction("backups").objectStore("backups");
       return requestResult(store.get(id));
     },
-    async getSettings() { return (await requestResult((await open()).transaction("settings").objectStore("settings").get("shop"))) || { id: "shop", name: "", address: "", phone: "", upiId: "" }; },
+    async getSettings() {
+      const saved = await requestResult((await open()).transaction("settings").objectStore("settings").get("shop"));
+      return {
+        id: "shop",
+        name: "", address: "", phone: "", upiId: "", gstin: "",
+        taxFormat: "exclusive", invoiceTemplate: "classic", invoiceColor: "#e87827",
+        invoicePrefix: "BB", invoiceNumberFormat: "date", terms: "",
+        signatureName: "", stampText: "", logoDataUrl: "", signatureDataUrl: "", stampDataUrl: "",
+        ...(saved || {})
+      };
+    },
     saveSettings(settings) { return run("settings", "readwrite", (store) => store.put({ id: "shop", ...settings })); },
     async getCustomers() { return (await requestResult((await open()).transaction("customers").objectStore("customers").getAll())).sort((a, b) => a.name.localeCompare(b.name)); },
     saveCustomer(customer) { return run("customers", "readwrite", (store) => store.put(customer)); },
@@ -483,17 +493,29 @@
         };
       });
     },
-    async nextBillNumber(date) {
+    async nextBillNumber(date, settings = {}) {
+      const prefix = String(settings.invoicePrefix || "BB").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 20) || "BB";
+      const format = ["date", "year", "financial-year", "simple"].includes(settings.invoiceNumberFormat)
+        ? settings.invoiceNumberFormat
+        : "date";
+      const counterId = `${format}:${date}`;
       const db = await open();
       return new Promise((resolve, reject) => {
         const transaction = db.transaction("counters", "readwrite");
         const store = transaction.objectStore("counters");
-        const request = store.get(date);
+        const request = store.get(counterId);
         let number;
         request.onsuccess = () => {
           const sequence = (request.result ? request.result.value : 0) + 1;
-          store.put({ id: date, value: sequence });
-          number = `BB-${date}-${String(sequence).padStart(3, "0")}`;
+          store.put({ id: counterId, value: sequence });
+          if (format === "simple") number = `${prefix}-${String(sequence).padStart(4, "0")}`;
+          else if (format === "year") number = `${prefix}-${date.slice(0, 4)}-${String(sequence).padStart(4, "0")}`;
+          else if (format === "financial-year") {
+            const year = Number(date.slice(0, 4));
+            const month = Number(date.slice(4, 6));
+            const startYear = month >= 4 ? year : year - 1;
+            number = `${prefix}-FY${startYear}-${String(startYear + 1).slice(-2)}-${String(sequence).padStart(4, "0")}`;
+          } else number = `${prefix}-${date}-${String(sequence).padStart(3, "0")}`;
         };
         transaction.oncomplete = () => resolve(number);
         transaction.onerror = () => reject(transaction.error || new Error("Could not generate a bill number."));

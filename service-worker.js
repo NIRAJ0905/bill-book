@@ -1,4 +1,4 @@
-const CACHE_NAME = "bill-book-shell-v25";
+const CACHE_NAME = "bill-book-shell-v26";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -40,6 +40,10 @@ self.addEventListener("activate", (event) => {
       Promise.all(keys.filter((key) => key.startsWith("bill-book-shell-") && key !== CACHE_NAME).map((key) => caches.delete(key)))
     ).then(() => self.clients.claim())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("fetch", (event) => {

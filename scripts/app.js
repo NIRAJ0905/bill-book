@@ -5,7 +5,7 @@
   const money = BillBookInvoice.money;
   const dateKey = (date = new Date()) => `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`;
   const BACKUP_FREQUENCY_KEY = "bill-book-backup-frequency-";
-  const state = { products: [], bills: [], customers: [], settings: null, activeBill: null, activeQr: null, activeStockProduct: null, activeCustomer: null, billLoyaltyOverride: null, toastTimer: null };
+  const state = { products: [], bills: [], customers: [], settings: null, activeBill: null, activeQr: null, activeStockProduct: null, activeCustomer: null, billLoyaltyOverride: null, toastTimer: null, deferredInstallPrompt: null, waitingWorker: null };
   let unlockResolver = null;
   const productDialog = $("#product-dialog");
   const billDialog = $("#bill-dialog");
@@ -30,6 +30,73 @@
     toast.classList.add("visible");
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => toast.classList.remove("visible"), 3200);
+  }
+
+  function haptic(pattern = 20) {
+    if (localStorage.getItem("bill-book-haptics") !== "on") return;
+    if ("vibrate" in navigator) navigator.vibrate(pattern);
+  }
+
+  const translations = {
+    hi: {
+      "Overview": "अवलोकन", "Products": "उत्पाद", "Customers": "ग्राहक", "Bill history": "बिल इतिहास",
+      "Reports": "रिपोर्ट", "Shop settings": "दुकान सेटिंग", "Create new bill": "नया बिल बनाएँ",
+      "Add product": "उत्पाद जोड़ें", "Add customer": "ग्राहक जोड़ें", "Online": "ऑनलाइन",
+      "Offline": "ऑफ़लाइन", "Works offline": "ऑफ़लाइन काम करता है", "Working offline": "ऑफ़लाइन मोड",
+      "Install app": "ऐप इंस्टॉल करें", "Setup instructions": "इंस्टॉल निर्देश"
+    },
+    mr: {
+      "Overview": "आढावा", "Products": "उत्पादने", "Customers": "ग्राहक", "Bill history": "बिल इतिहास",
+      "Reports": "अहवाल", "Shop settings": "दुकान सेटिंग्ज", "Create new bill": "नवीन बिल तयार करा",
+      "Add product": "उत्पादन जोडा", "Add customer": "ग्राहक जोडा", "Online": "ऑनलाइन",
+      "Offline": "ऑफलाइन", "Works offline": "ऑफलाइन चालते", "Working offline": "ऑफलाइन मोड",
+      "Install app": "अ‍ॅप इंस्टॉल करा", "Setup instructions": "इंस्टॉल सूचना"
+    }
+  };
+
+  function applyLanguage(language) {
+    document.documentElement.lang = language === "hi" ? "hi-IN" : language === "mr" ? "mr-IN" : "en-IN";
+    const dict = translations[language] || {};
+    const navLabels = {
+      dashboard: "Overview", products: "Products", customers: "Customers",
+      history: "Bill history", reports: "Reports", settings: "Shop settings"
+    };
+    $$(".nav-link[data-view]").forEach((button) => {
+      const view = button.dataset.view;
+      const icon = $(".nav-icon", button);
+      if (icon) button.replaceChildren(icon, document.createTextNode(dict[navLabels[view]] || navLabels[view]));
+    });
+    $$("#new-bill-top, #add-product-button, #add-customer-button").forEach((button) => {
+      const key = button.id === "new-bill-top" ? "Create new bill" : button.id === "add-product-button" ? "Add product" : "Add customer";
+      button.lastChild.textContent = ` ${dict[key] || key}`;
+    });
+    if ($("#install-app-button")) $("#install-app-button").textContent = dict["Install app"] || "Install app";
+    if ($("#pwa-instructions-button")) $("#pwa-instructions-button").textContent = dict["Setup instructions"] || "Setup instructions";
+    setNetworkStatus();
+    $("#language-select").value = language;
+  }
+
+  function setTheme(theme) {
+    let resolved = theme;
+    if (theme === "system") {
+      resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.dataset.theme = resolved;
+    localStorage.setItem("bill-book-theme", theme);
+    $("#theme-select").value = theme;
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", resolved === "dark" ? "#111612" : "#e87827");
+  }
+
+  function requestInstall() {
+    if (state.deferredInstallPrompt) {
+      state.deferredInstallPrompt.prompt();
+      state.deferredInstallPrompt.userChoice.finally(() => { state.deferredInstallPrompt = null; });
+      haptic(30);
+      return;
+    }
+    const dialog = $("#pwa-instructions-dialog");
+    if (dialog && !dialog.open) dialog.showModal();
   }
 
   async function showLockScreen() {
@@ -257,11 +324,21 @@
 
   function setNetworkStatus() {
     const card = $(".offline-card");
-    if (!card) return;
     const online = navigator.onLine;
-    card.classList.toggle("is-offline", !online);
-    $("strong", card).textContent = online ? "Works offline" : "Working offline";
-    $("small", card).textContent = online ? "Your data stays on this device" : "Your saved data is still available";
+    const language = localStorage.getItem("bill-book-language") || "en";
+    const dict = translations[language] || {};
+    if (card) {
+      card.classList.toggle("is-offline", !online);
+      $("strong", card).textContent = online ? (dict["Works offline"] || "Works offline") : (dict["Working offline"] || "Working offline");
+      $("small", card).textContent = online ? "Local data stays on this device" : "Saved data is still available";
+    }
+    const indicator = $("#network-indicator");
+    if (indicator) {
+      indicator.classList.toggle("offline", !online);
+      $("b", indicator).textContent = online ? (dict["Online"] || "Online") : (dict["Offline"] || "Offline");
+      indicator.title = online ? "Connected. Saved locally on this device." : "Offline. Saved data remains available.";
+    }
+    haptic(online ? [20, 40, 20] : 35);
   }
 
   function setGreeting() {
@@ -1307,6 +1384,45 @@
       }
       setGreeting();
       setNetworkStatus();
+      const savedTheme = localStorage.getItem("bill-book-theme") || "system";
+      const savedLanguage = localStorage.getItem("bill-book-language") || "en";
+      setTheme(savedTheme);
+      applyLanguage(savedLanguage);
+      $("#haptic-toggle").checked = localStorage.getItem("bill-book-haptics") === "on";
+      $("#theme-select").addEventListener("change", (event) => {
+        setTheme(event.currentTarget.value);
+        haptic(20);
+      });
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        if ((localStorage.getItem("bill-book-theme") || "system") === "system") setTheme("system");
+      });
+      $("#language-select").addEventListener("change", (event) => {
+        localStorage.setItem("bill-book-language", event.currentTarget.value);
+        applyLanguage(event.currentTarget.value);
+        haptic(20);
+        showToast(event.currentTarget.value === "en" ? "Language changed to English." : "Language preference saved.");
+      });
+      $("#haptic-toggle").addEventListener("change", (event) => {
+        localStorage.setItem("bill-book-haptics", event.currentTarget.checked ? "on" : "off");
+        if (event.currentTarget.checked && "vibrate" in navigator) navigator.vibrate(25);
+      });
+      $("#install-app-button").addEventListener("click", requestInstall);
+      $("#dialog-install-button").addEventListener("click", requestInstall);
+      $("#pwa-instructions-button").addEventListener("click", () => {
+        const dialog = $("#pwa-instructions-dialog");
+        if (!dialog.open) dialog.showModal();
+      });
+      window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        state.deferredInstallPrompt = event;
+        $("#pwa-status").textContent = "Bill Book is ready to install on this device.";
+        $("#install-app-button").textContent = "Install now";
+      });
+      window.addEventListener("appinstalled", () => {
+        state.deferredInstallPrompt = null;
+        $("#pwa-status").textContent = "Bill Book is installed.";
+        showToast("Bill Book installed.");
+      });
       $("#today-label").textContent = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
       $$(".nav-link[data-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
       $(".brand").addEventListener("click", (event) => { event.preventDefault(); showView("dashboard"); });
@@ -1653,6 +1769,9 @@
       });
       $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
       [productDialog, billDialog, invoiceDialog, paymentDialog, stockDialog, customerDialog, customerDetailDialog].forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
+      document.addEventListener("click", (event) => {
+        if (event.target.closest("button, .setting-toggle")) haptic(12);
+      });
       window.addEventListener("online", setNetworkStatus);
       window.addEventListener("offline", setNetworkStatus);
       window.addEventListener("popstate", () => {
@@ -1669,7 +1788,24 @@
         if (document.visibilityState === "visible") maybeCreateScheduledBackup().catch(showError);
       });
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
-        navigator.serviceWorker.register("./service-worker.js").catch(showError);
+        navigator.serviceWorker.register("./service-worker.js").then((registration) => {
+          const showUpdate = (worker) => {
+            state.waitingWorker = worker;
+            $("#app-update-banner").classList.remove("hidden");
+          };
+          if (registration.waiting) showUpdate(registration.waiting);
+          registration.addEventListener("updatefound", () => {
+            const worker = registration.installing;
+            if (!worker) return;
+            worker.addEventListener("statechange", () => {
+              if (worker.state === "installed" && navigator.serviceWorker.controller) showUpdate(worker);
+            });
+          });
+          $("#update-app-button").addEventListener("click", () => {
+            if (state.waitingWorker) state.waitingWorker.postMessage({ type: "SKIP_WAITING" });
+          });
+          navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload());
+        }).catch(showError);
       }
       if ("ResizeObserver" in window) {
         const observer = new ResizeObserver(() => document.documentElement.style.setProperty("--app-height", `${window.innerHeight}px`));

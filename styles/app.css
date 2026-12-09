@@ -518,3 +518,88 @@ td { font-size: 13px; }
   .customer-bill-row .row-action { grid-column: 2; grid-row: 1 / span 2; }
   .customer-actions .row-action { font-size: 10px; }
 }
+
+.network-indicator { display: inline-flex; align-items: center; gap: 6px; color: #657269; font-size: 10px; }
+.network-indicator span { width: 8px; height: 8px; border-radius: 50%; background: #4ea66b; box-shadow: 0 0 0 3px #edf7ef; }
+.network-indicator.offline span { background: #d49a45; box-shadow: 0 0 0 3px #f7edda; }
+.network-indicator b { font-weight: 700; }
+.setting-toggle { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.setting-toggle input { width: 18px; height: 18px; accent-color: var(--green); }
+.setting-toggle strong, .setting-toggle small { display: block; }
+.setting-toggle strong { color: var(--ink); font-size: 11px; }
+.setting-toggle small { margin-top: 4px; color: var(--muted); font-size: 9px; }
+.pwa-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.install-steps { display: grid; gap: 10px; margin: 12px 0 18px; }
+.install-steps section { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--paper); }
+.install-steps strong { color: var(--ink); font-size: 11px; }
+.install-steps p { margin: 6px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.app-update-banner { position: fixed; z-index: 11; right: 24px; bottom: 24px; display: flex; width: min(390px, calc(100vw - 32px)); align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid #edc59f; border-radius: 10px; background: #fffaf5; box-shadow: 0 10px 30px rgba(58,39,23,.16); }
+.app-update-banner strong, .app-update-banner small { display: block; }
+.app-update-banner strong { color: var(--ink); font-size: 11px; }
+.app-update-banner small { margin-top: 3px; color: var(--muted); font-size: 9px; }
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #111612;
+  --white: #1a211c;
+  --ink: #edf3ef;
+  --muted: #a3aea6;
+  --green-pale: #3a281d;
+  --border: #303a33;
+}
+html[data-theme="dark"] body,
+html[data-theme="dark"] .sidebar,
+html[data-theme="dark"] .topbar,
+html[data-theme="dark"] .mobile-nav,
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .stat-card,
+html[data-theme="dark"] .history-stat,
+html[data-theme="dark"] .app-dialog,
+html[data-theme="dark"] .lock-card,
+html[data-theme="dark"] .field-label input,
+html[data-theme="dark"] .field-label textarea,
+html[data-theme="dark"] .field-label select,
+html[data-theme="dark"] .search-box,
+html[data-theme="dark"] .category-filter,
+html[data-theme="dark"] .quick-action,
+html[data-theme="dark"] .recent-row,
+html[data-theme="dark"] .button-secondary,
+html[data-theme="dark"] .icon-button { background: #1a211c; color: var(--ink); }
+html[data-theme="dark"] .topbar { border-color: var(--border); background: rgba(26,33,28,.94); }
+html[data-theme="dark"] .sidebar,
+html[data-theme="dark"] .topbar,
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .stat-card,
+html[data-theme="dark"] .history-stat,
+html[data-theme="dark"] .app-dialog,
+html[data-theme="dark"] .lock-card,
+html[data-theme="dark"] .field-label input,
+html[data-theme="dark"] .field-label textarea,
+html[data-theme="dark"] .field-label select,
+html[data-theme="dark"] .search-box,
+html[data-theme="dark"] .category-filter,
+html[data-theme="dark"] .offline-card,
+html[data-theme="dark"] .quick-action,
+html[data-theme="dark"] .recent-row { border-color: var(--border); }
+html[data-theme="dark"] thead,
+html[data-theme="dark"] .bill-total-box,
+html[data-theme="dark"] .customer-detail-summary,
+html[data-theme="dark"] .customer-purchase-history,
+html[data-theme="dark"] .install-steps section,
+html[data-theme="dark"] .settings-note,
+html[data-theme="dark"] .tip-card,
+html[data-theme="dark"] .invoice-image-preview { background: #202822; }
+html[data-theme="dark"] td,
+html[data-theme="dark"] .settings-intro,
+html[data-theme="dark"] .quick-action,
+html[data-theme="dark"] .recent-row,
+html[data-theme="dark"] .customer-bill-row { border-color: var(--border); }
+html[data-theme="dark"] .nav-link:hover { background: #252e28; }
+html[data-theme="dark"] .nav-link.active,
+html[data-theme="dark"] .offline-card.is-offline { background: #3a281d; }
+html[data-theme="dark"] .app-update-banner { background: #202822; border-color: #6c4a32; }
+
+@media (max-width: 760px) {
+  .network-indicator b { display: none; }
+  .app-update-banner { right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); }
+}
